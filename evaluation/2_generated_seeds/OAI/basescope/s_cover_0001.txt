@@ -1,0 +1,1 @@
+["RRC-Release", "WAIT-10s", "RRC-Reconfiguration"]

@@ -1,0 +1,1256 @@
+From 38df3b6694976ca21f9ee4ae97fc7173b2c5fb4f Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Mon, 10 Aug 2026 13:26:22 +0200
+Subject: [PATCH 1/6] Embedded-CPython bridge, forkserver, and build
+ integration
+
+Link an in-process CPython interpreter into nr-uesoftmodem; minimal DRIVE+OBSERVE bridge
+(inject_dl/pump/drain_ul/drain_states/clock_warp/fork_child) + fd 198/199 forkserver.  Run the
+UE single-threaded (NAS in the RRC task, no threadpool).  start_ue.sh/debug_ue.sh: embed
+launchers (no UDP port/instance).  NOTE: the BaseSCOPE peers (ue_drive/ue_peers/basescope_content)
+are SHARED and NOT in this patch -- PYTHONPATH must point at the shared basescope-peers dir or the
+embedded interpreter aborts on import (see the warning in ue_embed.cpp).
+
+Signed-off-by: dev <dev@local>
+---
+ .gitignore                                 |   1 +
+ CMakeLists.txt                             |  30 +-
+ debug_ue.sh                                |  11 +
+ executables/embed/ue_bridge.cpp            | 169 ++++++++++
+ executables/embed/ue_bridge.hpp            |  56 ++++
+ executables/embed/ue_embed.cpp             | 132 ++++++++
+ executables/embed/ue_embed_c.h             |  23 ++
+ executables/embed/ue_forkserver.cpp        | 339 +++++++++++++++++++++
+ executables/embed/ue_glue.cpp              |  76 +++++
+ executables/nr-uesoftmodem.c               |  24 +-
+ executables/nr-uesoftmodem.h               |   1 +
+ peers/__pycache__/ue_drive.cpython-312.pyc | Bin 0 -> 9509 bytes
+ peers/__pycache__/ue_peers.cpython-312.pyc | Bin 0 -> 909 bytes
+ start_ue.sh                                |  27 ++
+ 14 files changed, 873 insertions(+), 16 deletions(-)
+ create mode 100755 debug_ue.sh
+ create mode 100644 executables/embed/ue_bridge.cpp
+ create mode 100644 executables/embed/ue_bridge.hpp
+ create mode 100644 executables/embed/ue_embed.cpp
+ create mode 100644 executables/embed/ue_embed_c.h
+ create mode 100644 executables/embed/ue_forkserver.cpp
+ create mode 100644 executables/embed/ue_glue.cpp
+ create mode 100644 peers/__pycache__/ue_drive.cpython-312.pyc
+ create mode 100644 peers/__pycache__/ue_peers.cpython-312.pyc
+ create mode 100755 start_ue.sh
+
+diff --git a/.gitignore b/.gitignore
+index c4a4022fba..46f87bf837 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,5 +1,6 @@
+ # vim swp
+ *.swp
++compile_commands.json
+ 
+ # log and exec file
+ cmake_targets/log/
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 15e79dcd72..839947ca7b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -113,10 +113,10 @@ else()
+ endif()
+ 
+ eval_boolean(AUTODETECT_AVX512 DEFINED CPUFLAGS AND CPUFLAGS MATCHES "avx512")
+-add_boolean_option(AVX512 ${AUTODETECT_AVX512} "Whether AVX512 intrinsics is available on the host processor" ON)
++add_boolean_option(AVX512 ${AUTODETECT_AVX512} "Whether AVX512 intrinsics is available on the host processor" OFF)
+ 
+ eval_boolean(AUTODETECT_AVX2 DEFINED CPUFLAGS AND CPUFLAGS MATCHES "avx2")
+-add_boolean_option(AVX2 ${AUTODETECT_AVX2} "Whether AVX2 intrinsics is available on the host processor" ON)
++add_boolean_option(AVX2 ${AUTODETECT_AVX2} "Whether AVX2 intrinsics is available on the host processor" OFF)
+ 
+ message(STATUS "CPU architecture is ${CMAKE_SYSTEM_PROCESSOR}")
+ if (CROSS_COMPILE)
+@@ -1844,7 +1844,7 @@ target_link_libraries(lte-softmodem PRIVATE
+   lte_rrc nr_rrc s1ap m2ap x2ap m3ap GTPV1U SECURITY UTIL HASHTABLE SCTP_CLIENT MME_APP SCHED_LIB SCHED_RU_LIB
+   PHY_COMMON PHY PHY_RU  L2 L2_LTE NFAPI_LIB NFAPI_VNF_LIB NFAPI_PNF_LIB NFAPI_USER_LIB MISC_NFAPI_LTE_LIB
+   ${NAS_UE_LIB} ITTI SIMU shlib_loader
+-  -Wl,--end-group z dl)
++  -Wl,--end-group z dl ${Python3_LIBRARIES})
+ 
+ target_link_libraries(lte-softmodem PRIVATE pthread m CONFIG_LIB rt sctp)
+ target_link_libraries(lte-softmodem PRIVATE ${T_LIB})
+@@ -1868,7 +1868,7 @@ add_executable(oairu
+ target_link_libraries(oairu PRIVATE
+   -Wl,--start-group
+   SCHED_RU_LIB PHY_COMMON PHY_RU UTIL shlib_loader
+-  -Wl,--end-group z dl)
++  -Wl,--end-group z dl ${Python3_LIBRARIES})
+ 
+ target_link_libraries(oairu PRIVATE pthread m CONFIG_LIB rt ${T_LIB})
+ target_link_libraries(oairu PRIVATE asn1_nr_rrc_hdrs asn1_lte_rrc_hdrs)
+@@ -1900,7 +1900,7 @@ target_link_libraries(lte-uesoftmodem PRIVATE
+   SECURITY UTIL HASHTABLE SCTP_CLIENT MME_APP SCHED_RU_LIB SCHED_UE_LIB PHY_COMMON
+   PHY_UE PHY_RU L2_UE L2_LTE SIMU NFAPI_LIB NFAPI_PNF_LIB NFAPI_USER_LIB MISC_NFAPI_LTE_LIB
+   ${NAS_UE_LIB} ITTI shlib_loader
+-  -Wl,--end-group z dl)
++  -Wl,--end-group z dl ${Python3_LIBRARIES})
+ 
+ target_link_libraries(lte-uesoftmodem PRIVATE pthread m CONFIG_LIB rt sctp)
+ target_link_libraries(lte-uesoftmodem PRIVATE ${T_LIB})
+@@ -1936,7 +1936,7 @@ target_link_libraries(nr-softmodem PRIVATE
+   ITTI ${NAS_UE_LIB} lte_rrc nr_rrc
+   ngap s1ap L2_LTE_NR L2_NR MAC_NR_COMMON NFAPI_LIB NFAPI_VNF_LIB NFAPI_PNF_LIB NFAPI_USER_LIB SIMU
+   x2ap f1ap m2ap m3ap e1ap shlib_loader
+-  -Wl,--end-group z dl)
++  -Wl,--end-group z dl ${Python3_LIBRARIES})
+ 
+ target_link_libraries(nr-softmodem PRIVATE pthread m CONFIG_LIB rt sctp)
+ target_link_libraries(nr-softmodem PRIVATE ${T_LIB})
+@@ -1975,6 +1975,21 @@ if(E2_AGENT)
+   target_compile_definitions(nr-cuup PRIVATE ${E2AP_VERSION} ${KPM_VERSION} E2_AGENT)
+ endif()
+ 
++# BaseSCOPE embedded-CPython bridge (ue_embed lib + libpython)
++find_package(Python3 COMPONENTS Development REQUIRED)
++add_library(ue_embed STATIC
++  ${OPENAIR_DIR}/executables/embed/ue_glue.cpp
++  ${OPENAIR_DIR}/executables/embed/ue_bridge.cpp
++  ${OPENAIR_DIR}/executables/embed/ue_embed.cpp
++  ${OPENAIR_DIR}/executables/embed/ue_forkserver.cpp)
++target_include_directories(ue_embed PRIVATE ${OPENAIR_DIR}/executables/embed ${OPENAIR_DIR} ${Python3_INCLUDE_DIRS})
++target_link_libraries(ue_embed PUBLIC ${Python3_LIBRARIES})
++# -DUE_FUZZ_AFL=ON: AFL content-fuzz variant (deferred forkserver in ue_embed.cpp).
++option(UE_FUZZ_AFL "build the AFL content-fuzz variant" OFF)
++if(UE_FUZZ_AFL)
++    target_compile_definitions(ue_embed PRIVATE UE_FUZZ_AFL)
++endif()
++
+ # nr-uesoftmodem is  UE implementation
+ #######################################
+ 
+@@ -1994,11 +2009,12 @@ add_executable(nr-uesoftmodem
+ 
+ target_link_libraries(nr-uesoftmodem PRIVATE
+   -Wl,--start-group
++  ue_embed
+   nr_rrc SECURITY UTIL HASHTABLE SCHED_RU_LIB SCHED_NR_UE_LIB
+   PHY_COMMON PHY_NR_COMMON PHY_NR_UE NR_L2_UE L2_UE_LTE_NR MAC_NR_COMMON NFAPI_LIB NFAPI_PNF_LIB
+   NFAPI_USER_LIB MISC_NFAPI_NR_LIB
+   ITTI LIB_5GNAS_GNB LIB_NAS_SIMUE ${NAS_SIM_LIB} SIMU shlib_loader
+-  -Wl,--end-group z dl)
++  -Wl,--end-group z dl ${Python3_LIBRARIES})
+ 
+ target_link_libraries(nr-uesoftmodem PRIVATE pthread m CONFIG_LIB rt nr_ue_phy_meas)
+ target_link_libraries(nr-uesoftmodem PRIVATE ${T_LIB})
+diff --git a/debug_ue.sh b/debug_ue.sh
+new file mode 100755
+index 0000000000..25cfb167ad
+--- /dev/null
++++ b/debug_ue.sh
+@@ -0,0 +1,11 @@
++#! /bin/bash
++# gdb the embedded nr-UE (embed mode: no UDP port/instance).
++BIN="${UE_BIN:-/usr/local/bin/oaiue-embed}"
++export RALPH_EMBED_PEERS=1
++export RALPH_UE_CFG="${RALPH_UE_CFG:-/impl/configs/OAI.yaml}"
++export RALPH_PEERS_DIR="${RALPH_PEERS_DIR:-/impl/peers/oai}"
++export PYTHONPATH="${PYTHONPATH:-/impl/basescope-brain:${RALPH_PEERS_DIR}}"
++export RALPH_RUNDIR="${RALPH_RUNDIR:-/tmp/oai-embed}"
++exec gdb -ex "break main" \
++    -ex "run --emulate-l1 -O ${OAI_CONF:-/impl/ue_configs/oai.conf}" \
++    "$BIN"
+diff --git a/executables/embed/ue_bridge.cpp b/executables/embed/ue_bridge.cpp
+new file mode 100644
+index 0000000000..5f32b5ad17
+--- /dev/null
++++ b/executables/embed/ue_bridge.cpp
+@@ -0,0 +1,169 @@
++
++
++#define PY_SSIZE_T_CLEAN
++#include <Python.h>
++
++#include "ue_bridge.hpp"
++
++static PyObject *m_inject_dl(PyObject *, PyObject *args)
++{
++    Py_buffer buf;
++    int channel = 0;
++    if (!PyArg_ParseTuple(args, "y*i", &buf, &channel))
++        return nullptr;
++    Py_BEGIN_ALLOW_THREADS
++    ue_embed::inject_dl(static_cast<const uint8_t *>(buf.buf),
++                        static_cast<std::size_t>(buf.len), channel);
++    Py_END_ALLOW_THREADS
++    PyBuffer_Release(&buf);
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_pump(PyObject *, PyObject *)
++{
++    Py_BEGIN_ALLOW_THREADS
++    ue_embed::pump();
++    Py_END_ALLOW_THREADS
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_drain_ul(PyObject *, PyObject *)
++{
++    std::vector<ue_embed::UlPdu> ul;
++    Py_BEGIN_ALLOW_THREADS
++    ul = ue_embed::drain_ul();
++    Py_END_ALLOW_THREADS
++    PyObject *list = PyList_New(0);
++    if (!list)
++        return nullptr;
++    for (auto &p : ul)
++    {
++        PyObject *item = Py_BuildValue("(iy#)", p.channel,
++                                       reinterpret_cast<const char *>(p.pdu.data()),
++                                       static_cast<Py_ssize_t>(p.pdu.size()));
++        if (!item)
++        {
++            Py_DECREF(list);
++            return nullptr;
++        }
++        PyList_Append(list, item);
++        Py_DECREF(item);
++    }
++    return list;
++}
++
++static PyObject *m_drain_states(PyObject *, PyObject *)
++{
++    std::vector<ue_embed::StateEdge> st;
++    Py_BEGIN_ALLOW_THREADS
++    st = ue_embed::drain_states();
++    Py_END_ALLOW_THREADS
++    PyObject *list = PyList_New(0);
++    if (!list)
++        return nullptr;
++    for (auto &s : st)
++    {
++        PyObject *item = Py_BuildValue("(iii)", s.type, s.from, s.to);
++        if (!item)
++        {
++            Py_DECREF(list);
++            return nullptr;
++        }
++        PyList_Append(list, item);
++        Py_DECREF(item);
++    }
++    return list;
++}
++
++static PyObject *m_clock_warp(PyObject *, PyObject *args)
++{
++    long long ms = 0;
++    if (!PyArg_ParseTuple(args, "L", &ms))
++        return nullptr;
++    ue_embed::clock_warp(static_cast<int64_t>(ms));
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_vtime_ms(PyObject *, PyObject *)
++{
++    return PyLong_FromLongLong(static_cast<long long>(ue_embed::vtime_ms()));
++}
++
++static PyObject *m_fork_child(PyObject *, PyObject *)
++{
++    Py_BEGIN_ALLOW_THREADS
++    ue_embed::fork_child();
++    Py_END_ALLOW_THREADS
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_fork_promote(PyObject *, PyObject *args)
++{
++    const char *sock = nullptr;
++    if (!PyArg_ParseTuple(args, "s", &sock))
++        return nullptr;
++    Py_BEGIN_ALLOW_THREADS
++    ue_embed::fork_promote(sock);
++    Py_END_ALLOW_THREADS
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_mint_node(PyObject *, PyObject *args)
++{
++    const char *sock = nullptr;
++    if (!PyArg_ParseTuple(args, "s", &sock))
++        return nullptr;
++    bool grandchild;
++    Py_BEGIN_ALLOW_THREADS
++    grandchild = ue_embed::mint_node(sock);
++    Py_END_ALLOW_THREADS
++    return PyBool_FromLong(grandchild ? 1 : 0);
++}
++
++static PyObject *m_map_detach(PyObject *, PyObject *)
++{
++    ue_embed::afl_map_detach();
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_map_reattach(PyObject *, PyObject *)
++{
++    ue_embed::afl_map_reattach();
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_child_exit(PyObject *, PyObject *args)
++{
++    int code = 0;
++    if (!PyArg_ParseTuple(args, "i", &code))
++        return nullptr;
++    ue_embed::child_exit(code);
++    Py_RETURN_NONE;
++}
++
++static PyMethodDef ue_bridge_methods[] = {
++    {"inject_dl", m_inject_dl, METH_VARARGS, "inject a DL RRC/NAS PDU: inject_dl(bytes, channel)"},
++    {"pump", m_pump, METH_NOARGS, "run the UE task scheduler to quiescence"},
++    {"drain_ul", m_drain_ul, METH_NOARGS, "list[(channel, bytes)] of UL PDUs since last drain"},
++    {"drain_states", m_drain_states, METH_NOARGS, "list[(type, from, to)] of FSM edges since last drain"},
++    {"clock_warp", m_clock_warp, METH_VARARGS, "advance the virtual clock by ms (WAIT-Ns)"},
++    {"vtime_ms", m_vtime_ms, METH_NOARGS, "current virtual time in ms"},
++    {"fork_child", m_fork_child, METH_NOARGS, "become/step the forkserver; returns in a fresh child"},
++    {"fork_promote", m_fork_promote, METH_VARARGS, "park this child as a snapshot node; returns in a grandchild"},
++    {"mint_node", m_mint_node, METH_VARARGS, "park a snapshot node HERE, keeping the caller alive: mint_node(sock) -> True in a resumed grandchild, False in the caller"},
++    {"map_detach", m_map_detach, METH_NOARGS, "divert AFL coverage to a private buffer"},
++    {"map_reattach", m_map_reattach, METH_NOARGS, "restore AFL coverage to the real map"},
++    {"child_exit", m_child_exit, METH_VARARGS, "exit a forkserver child with a verdict code"},
++    {nullptr, nullptr, 0, nullptr},
++};
++
++static struct PyModuleDef ue_bridge_module = {
++    PyModuleDef_HEAD_INIT, "ue_bridge", "UERANSIM in-process BaseSCOPE bridge",
++    -1, ue_bridge_methods, nullptr, nullptr, nullptr, nullptr,
++};
++
++extern "C" PyObject *PyInit_ue_bridge(void)
++{
++    ue_embed::set_active(true);
++    return PyModule_Create(&ue_bridge_module);
++}
+diff --git a/executables/embed/ue_bridge.hpp b/executables/embed/ue_bridge.hpp
+new file mode 100644
+index 0000000000..f38cfbf5e0
+--- /dev/null
++++ b/executables/embed/ue_bridge.hpp
+@@ -0,0 +1,56 @@
++
++
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++
++extern "C" struct _object *PyInit_ue_bridge(void);
++
++namespace ue_embed
++{
++
++struct UlPdu
++{
++    int channel;
++    std::vector<uint8_t> pdu;
++};
++
++struct StateEdge
++{
++    int type;
++    int from;
++    int to;
++};
++
++void inject_dl(const uint8_t *pdu, std::size_t len, int channel);
++void pump();
++std::vector<UlPdu> drain_ul();
++std::vector<StateEdge> drain_states();
++
++int64_t vtime_ms();
++void clock_warp(int64_t ms);
++
++void push_ul(int channel, const uint8_t *data, std::size_t len);
++void push_state(int type, int from, int to);
++void mark_tx_done();
++
++void fork_child();
++void fork_promote(const char *);
++bool mint_node(const char *);   // park a node HERE keeping the caller alive (see .cpp)
++void afl_map_detach();          // divert coverage to a private buffer (mint drive)
++void afl_map_reattach();
++void child_exit(int code);
++bool is_node();
++
++// srsUE: the stack registers a "pump round" (run one scheduler task + one tti);
++// pump() loops it to quiescence.  Returns true if an external task ran.
++void register_pump(bool (*pump_round)());
++
++bool active();
++void set_active(bool);
++
++}
++
++void ue_embed_start();
+diff --git a/executables/embed/ue_embed.cpp b/executables/embed/ue_embed.cpp
+new file mode 100644
+index 0000000000..738a981387
+--- /dev/null
++++ b/executables/embed/ue_embed.cpp
+@@ -0,0 +1,132 @@
++
++
++#define PY_SSIZE_T_CLEAN
++#include <Python.h>
++
++#include <cstdio>
++#include <cstdlib>
++#include <string>
++#include <unistd.h>
++
++#include "ue_bridge.hpp"
++
++static const char *env_or(const char *k, const char *dflt)
++{
++    const char *v = std::getenv(k);
++    return (v && *v) ? v : dflt;
++}
++
++#ifdef UE_FUZZ_AFL
++// AFL content-fuzz: boot to camp ONCE, arm the deferred forkserver, then per exec
++// read the BSFZ testcase from stdin and drive it via ue_drive.fuzz_one.  The learner
++// forkserver (fork_child on fd 198/199) is NOT compiled in this variant, so AFL's
++// forkserver owns those fds.  Coverage = allowlisted protocol code; a UE-side signal
++// (SIGABRT/SIGSEGV) is scored by AFL, a driver error is a plain non-crash exit code.
++static void ue_embed_afl_run()
++{
++    PyObject *drv = PyImport_ImportModule("ue_drive");
++    if (!drv)
++    {
++        PyErr_Print();
++        std::abort();
++    }
++    PyObject *r = PyObject_CallMethod(drv, "init_fuzz", nullptr);
++    if (!r)
++    {
++        PyErr_Print();
++        std::abort();
++    }
++    Py_XDECREF(r);
++
++#ifdef __AFL_HAVE_MANUAL_CONTROL
++    __AFL_INIT();
++#endif
++
++    std::string buf;
++    char tmp[4096];
++    ssize_t n;
++    while ((n = read(0, tmp, sizeof(tmp))) > 0)
++        buf.append(tmp, static_cast<size_t>(n));
++
++    long code = 92;
++    PyObject *res = PyObject_CallMethod(drv, "fuzz_one", "y#", buf.data(),
++                                        static_cast<Py_ssize_t>(buf.size()));
++    if (res)
++    {
++        code = PyLong_AsLong(res);
++        Py_DECREF(res);
++    }
++    else
++        PyErr_Print();
++
++    std::fflush(nullptr);
++    _exit(static_cast<int>(code));
++}
++#endif
++
++void ue_embed_start()
++{
++    if (!std::getenv("RALPH_EMBED_PEERS"))
++        return;
++
++    const char *peers_dir = env_or("RALPH_PEERS_DIR", "peers");
++    const char *entry = env_or("RALPH_PEERS_ENTRY", "ue_peers");
++    const char *rundir = env_or("RALPH_RUNDIR", "/tmp/ueransim-embed");
++
++    if (PyImport_AppendInittab("ue_bridge", PyInit_ue_bridge) != 0)
++    {
++        std::fprintf(stderr, "ue_embed: PyImport_AppendInittab(ue_bridge) failed\n");
++        std::abort();
++    }
++
++    Py_InitializeEx(0);
++
++    {
++        PyObject *sys_path = PySys_GetObject("path");
++        if (sys_path)
++        {
++            PyObject *p = PyUnicode_FromString(peers_dir);
++            PyList_Insert(sys_path, 0, p);
++            Py_XDECREF(p);
++        }
++    }
++
++#ifdef UE_FUZZ_AFL
++    (void)entry;
++    (void)rundir;
++    ue_embed_afl_run();  // never returns (each exec _exit()s)
++    return;
++#else
++    // WARNING: the BaseSCOPE peers (ue_drive.py / ue_peers.py / basescope_content.py) are SHARED,
++    // UE-agnostic code and are DELIBERATELY NOT part of this patch (like the brain/mutator).  This
++    // binary will NOT run standalone: PYTHONPATH must include the shared basescope-peers dir (and
++    // the brain), else the import below aborts.  See RALPH_PEERS_DIR / the run_campaign + run_ue_fuzz
++    // wiring, which point at /impl/basescope-peers.
++    PyObject *mod = PyImport_ImportModule(entry);
++    if (!mod)
++    {
++        PyErr_Print();
++        std::fprintf(stderr, "ue_embed: failed to import entry module '%s' from '%s' -- is PYTHONPATH "
++                             "pointed at the shared basescope-peers dir (ue_drive.py etc.)?\n", entry, peers_dir);
++        std::abort();
++    }
++
++    PyObject *fn = PyObject_GetAttrString(mod, "start");
++    if (!fn || !PyCallable_Check(fn))
++    {
++        std::fprintf(stderr, "ue_embed: entry module '%s' has no callable start()\n", entry);
++        std::abort();
++    }
++    PyObject *res = PyObject_CallFunction(fn, "s", rundir);
++    if (!res)
++    {
++        PyErr_Print();
++        std::fprintf(stderr, "ue_embed: %s.start(rundir) raised\n", entry);
++        std::abort();
++    }
++    Py_XDECREF(res);
++    Py_XDECREF(fn);
++
++    PyEval_SaveThread();
++#endif
++}
+diff --git a/executables/embed/ue_embed_c.h b/executables/embed/ue_embed_c.h
+new file mode 100644
+index 0000000000..7c9257eea2
+--- /dev/null
++++ b/executables/embed/ue_embed_c.h
+@@ -0,0 +1,23 @@
++
++#ifndef UE_EMBED_C_H
++#define UE_EMBED_C_H
++#include <stddef.h>
++#include <stdint.h>
++#include <stdbool.h>
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++bool ue_embed_active(void);
++void ue_embed_push_ul(int channel, const uint8_t *data, size_t len);
++void ue_embed_push_state(int type, int from, int to);
++void ue_embed_register_pump_c(bool (*pump_round)(void));
++
++void oai_dispatch_dl(int channel, const uint8_t *data, size_t len);
++bool oai_embed_pump_round(void);
++void oai_embed_start(void);
++
++#ifdef __cplusplus
++}
++#endif
++#endif
+diff --git a/executables/embed/ue_forkserver.cpp b/executables/embed/ue_forkserver.cpp
+new file mode 100644
+index 0000000000..bd385bf12d
+--- /dev/null
++++ b/executables/embed/ue_forkserver.cpp
+@@ -0,0 +1,339 @@
++
++
++#include <cerrno>
++#include <csignal>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <sys/wait.h>
++#include <unistd.h>
++#ifdef UE_FUZZ_AFL
++// AFL++'s coverage map pointer.  It starts out aiming at a private dummy buffer and is only
++// repointed at the shared segment inside __AFL_INIT(), so anything forked BEFORE that would
++// record coverage nowhere afl-fuzz can see it -- see the guard in mint_node().
++extern "C" uint8_t *__afl_area_ptr;
++#endif
++
++#include "ue_bridge.hpp"
++
++namespace ue_embed
++{
++
++static const int FS_CTL = 198;
++static const int FS_ST = 199;
++
++static int g_ctl_fd = FS_CTL;
++static int g_st_fd = FS_ST;
++static bool g_is_node = false;
++// A node parked by mint_node() serves MANY clients over its lifetime: each AFL exec is a
++// fresh process that connects, drives one grandchild, and disconnects.  fs_loop must then
++// hand control back so the park loop can accept the next client instead of exiting (which
++// is the right behaviour for the root forkserver and for fork_promote's single-client
++// learner nodes, so it stays keyed on this flag).
++static bool g_node_reaccept = false;
++
++bool is_node() { return g_is_node; }
++
++static bool write_all(int fd, const void *buf, size_t n)
++{
++    const char *p = static_cast<const char *>(buf);
++    while (n)
++    {
++        ssize_t w = write(fd, p, n);
++        if (w < 0)
++        {
++            if (errno == EINTR)
++                continue;
++            return false;
++        }
++        p += w;
++        n -= static_cast<size_t>(w);
++    }
++    return true;
++}
++
++static bool read_all(int fd, void *buf, size_t n)
++{
++    char *p = static_cast<char *>(buf);
++    while (n)
++    {
++        ssize_t r = read(fd, p, n);
++        if (r == 0)
++            return false;
++        if (r < 0)
++        {
++            if (errno == EINTR)
++                continue;
++            return false;
++        }
++        p += r;
++        n -= static_cast<size_t>(r);
++    }
++    return true;
++}
++
++static bool fs_loop(int ctl_fd, int st_fd)
++{
++    g_ctl_fd = ctl_fd;
++    g_st_fd = st_fd;
++
++    uint32_t hello = 0;
++    if (!write_all(st_fd, &hello, 4))
++    {
++
++        std::fprintf(stderr, "ue_forkserver: no client on fd %d (%s) -- standalone\n",
++                     st_fd, std::strerror(errno));
++        return true;
++    }
++
++    for (;;)
++    {
++        uint32_t cmd;
++        if (!read_all(ctl_fd, &cmd, 4))
++        {
++            if (g_node_reaccept)
++                return false;   // this client is done; the park loop accepts the next
++            std::fprintf(stderr, "ue_forkserver: control pipe closed, exiting\n");
++            std::fflush(nullptr);
++            _exit(0);
++        }
++
++        std::fflush(nullptr);
++
++        pid_t pid = fork();
++        if (pid < 0)
++        {
++            std::fprintf(stderr, "ue_forkserver: fork failed: %s\n", std::strerror(errno));
++            std::fflush(nullptr);
++            _exit(1);
++        }
++        if (pid == 0)
++        {
++
++            close(ctl_fd);
++            if (st_fd != ctl_fd)
++                close(st_fd);
++            return true;
++        }
++
++        if (!write_all(st_fd, &pid, 4))
++        {
++            if (g_node_reaccept)
++                return false;
++            _exit(0);
++        }
++        int status = 0;
++        while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
++        {
++
++        }
++        if (!write_all(st_fd, &status, 4))
++        {
++            if (g_node_reaccept)
++                return false;
++            _exit(0);
++        }
++    }
++}
++
++void fork_child()
++{
++    fs_loop(g_ctl_fd, g_st_fd);
++}
++
++static int node_listen_accept(const char *path)
++{
++    struct sockaddr_un addr;
++    std::memset(&addr, 0, sizeof(addr));
++    int lfd = socket(AF_UNIX, SOCK_STREAM, 0);
++    if (lfd < 0)
++        return -1;
++    addr.sun_family = AF_UNIX;
++    std::strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
++    unlink(path);
++    if (bind(lfd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) < 0 ||
++        listen(lfd, 1) < 0)
++    {
++        close(lfd);
++        return -1;
++    }
++    int cfd;
++    do
++    {
++        cfd = accept(lfd, nullptr, nullptr);
++    } while (cfd < 0 && errno == EINTR);
++    close(lfd);
++    unlink(path);
++    return cfd;
++}
++
++// Temporarily divert coverage into a PRIVATE buffer.
++//
++// Minting a node costs a prefix drive.  Done inline, that exec records prefix+target edges
++// while every later exec of the same input resumes and records only the target -- AFL runs
++// each input ~8x, sees the map change, and rejects it ("Instrumentation output varies", then
++// "No instrumentation detected").  Diverting the map across the prefix drive makes the
++// minting exec report exactly what a resumed exec reports.
++//
++// This keeps minting AFTER __AFL_INIT(), where __afl_area_ptr already points at the real
++// shared map -- so the node and its grandchildren inherit the right pointer with no need to
++// re-attach the segment ourselves (whose id/format is an AFL build detail).
++static uint8_t *g_saved_area = nullptr;
++static uint8_t *g_scratch = nullptr;
++
++void afl_map_detach()
++{
++#ifdef UE_FUZZ_AFL
++    if (g_saved_area)
++        return;
++    if (!g_scratch)
++        g_scratch = static_cast<uint8_t *>(calloc(1, 1u << 20));   // >= any AFL map size
++    if (!g_scratch)
++        return;
++    g_saved_area = __afl_area_ptr;
++    __afl_area_ptr = g_scratch;
++#endif
++}
++
++void afl_map_reattach()
++{
++#ifdef UE_FUZZ_AFL
++    if (!g_saved_area)
++        return;
++    __afl_area_ptr = g_saved_area;
++    g_saved_area = nullptr;
++#endif
++}
++
++// Park HERE as a re-usable snapshot node: bind the socket ONCE and keep accepting, so the
++// node outlives each client.  (node_listen_accept above is the learner's single-client
++// variant: it closes and unlinks after the first accept, because the SUL server holds that
++// one connection for the node's whole life.  An AFL exec cannot -- it is a fresh process
++// every time -- so it needs this loop.)
++// Returns only in a resumed GRANDCHILD (true); the node itself never returns.
++static bool node_park(const char *path)
++{
++    struct sockaddr_un addr;
++    std::memset(&addr, 0, sizeof(addr));
++    int lfd = socket(AF_UNIX, SOCK_STREAM, 0);
++    if (lfd < 0)
++        _exit(93);
++    addr.sun_family = AF_UNIX;
++    std::strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
++    unlink(path);
++    if (bind(lfd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) < 0 ||
++        listen(lfd, 16) < 0)
++    {
++        std::fprintf(stderr, "ue_forkserver: node bind/listen on %s failed: %s\n",
++                     path, std::strerror(errno));
++        close(lfd);
++        _exit(93);
++    }
++
++    g_is_node = true;
++    g_node_reaccept = true;
++    for (;;)
++    {
++        int cfd;
++        do
++        {
++            cfd = accept(lfd, nullptr, nullptr);
++        } while (cfd < 0 && errno == EINTR);
++        if (cfd < 0)
++            break;
++        if (fs_loop(cfd, cfd))
++        {
++            // We are a resumed grandchild: drop the node's listener and serve this one input.
++            close(lfd);
++            close(cfd);
++            return true;
++        }
++        close(cfd);   // that client is done; wait for the next exec
++    }
++    close(lfd);
++    unlink(path);
++    _exit(0);
++}
++
++bool mint_node(const char *path)
++{
++    // Park a snapshot node at THIS state WITHOUT losing the caller.
++    //
++    // fork_promote() detaches by _exit(0)ing its caller -- right for the learner (the mint
++    // drive's child is disposable) but not for an AFL exec, which must still produce a
++    // verdict.  So fork first: the child becomes the node, the caller lives on.
++    //
++    //   false in the CALLER           -> node parked, carry on with this exec
++    //   true  in a resumed GRANDCHILD -> a client connected; drive its input, then child_exit
++    //
++    // The node is a descendant of the AFL forkserver parent, so it inherits the coverage
++    // shm -- a grandchild's edges land in the very map afl-fuzz reads.
++    //
++    // ... which is exactly why a node must NEVER be parked outside afl-fuzz.  Without
++    // __AFL_SHM_ID there is no shm to inherit: __afl_area_ptr still aims at the static
++    // dummy buffer, and the node bakes that pointer in.  The node outlives the process
++    // (detached, socket left in RALPH_FUZZ_NODES), so a later afl-fuzz run that hits it
++    // gets a grandchild writing every edge into the dummy -- afl-fuzz sees an all-zero
++    // map and aborts with "No instrumentation detected".  run_ue_fuzz.sh's standalone
++    // injection check did precisely this.  Refuse: the caller then drives inline, which
++    // is the right behaviour for a standalone run anyway.
++    if (!getenv("__AFL_SHM_ID"))
++        return false;
++
++    std::fflush(nullptr);
++    pid_t pid = fork();
++    if (pid < 0)
++    {
++        std::fprintf(stderr, "ue_forkserver: mint fork failed: %s\n", std::strerror(errno));
++        return false;
++    }
++    if (pid == 0)
++        return node_park(path);   // parks forever, or returns true in a resumed grandchild
++    // Do NOT reap: the node must outlive this exec (it is reparented to init when we exit).
++    // Do wait for the socket to appear, though -- otherwise the next exec races us, sees no
++    // socket, and mints a duplicate node for the same prefix.
++    for (int i = 0; i < 2000; i++)
++    {
++        if (access(path, F_OK) == 0)
++            break;
++        usleep(1000);
++    }
++    return false;
++}
++
++void fork_promote(const char *path)
++{
++    std::fflush(nullptr);
++
++    pid_t inner = fork();
++    if (inner < 0)
++    {
++        std::fprintf(stderr, "ue_forkserver: promote detach fork failed: %s\n",
++                     std::strerror(errno));
++        _exit(93);
++    }
++    if (inner > 0)
++        _exit(0);
++
++    g_is_node = true;
++    int sock = node_listen_accept(path);
++    if (sock < 0)
++    {
++        std::fprintf(stderr, "ue_forkserver: promote listen/accept on %s failed: %s\n",
++                     path, std::strerror(errno));
++        _exit(93);
++    }
++
++    fs_loop(sock, sock);
++}
++
++void child_exit(int code)
++{
++    std::fflush(nullptr);
++    _exit(code);
++}
++
++}
+diff --git a/executables/embed/ue_glue.cpp b/executables/embed/ue_glue.cpp
+new file mode 100644
+index 0000000000..365859e3d5
+--- /dev/null
++++ b/executables/embed/ue_glue.cpp
+@@ -0,0 +1,76 @@
++
++
++#include <cstdint>
++#include <mutex>
++#include <vector>
++
++#include "ue_bridge.hpp"
++#include "ue_embed_c.h"
++
++namespace ue_embed
++{
++
++static std::mutex g_lock;
++static std::vector<UlPdu> g_ul;
++static std::vector<StateEdge> g_states;
++static bool g_active = false;
++static int64_t g_vtime_ms = 0;
++static bool (*g_pump_round)() = nullptr;
++
++bool active() { return g_active; }
++void set_active(bool v) { g_active = v; }
++void register_pump(bool (*pr)()) { g_pump_round = pr; }
++
++int64_t vtime_ms() { return g_vtime_ms; }
++void clock_warp(int64_t ms) { if (ms > 0) g_vtime_ms += ms; }
++
++void push_ul(int channel, const uint8_t *data, std::size_t len)
++{
++    std::lock_guard<std::mutex> lk(g_lock);
++    UlPdu p; p.channel = channel; p.pdu.assign(data, data + len);
++    g_ul.push_back(std::move(p));
++}
++
++void push_state(int type, int from, int to)
++{
++    std::lock_guard<std::mutex> lk(g_lock);
++    g_states.push_back(StateEdge{type, from, to});
++}
++
++void mark_tx_done() {}
++
++void inject_dl(const uint8_t *pdu, std::size_t len, int channel)
++{
++    oai_dispatch_dl(channel, pdu, len);
++}
++
++void pump()
++{
++    if (!g_pump_round) return;
++    static const int IDLE_ROUNDS = 64;
++    static const int MAX_ROUNDS = 100000;
++    int idle = 0;
++    for (int i = 0; i < MAX_ROUNDS && idle < IDLE_ROUNDS; ++i)
++        idle = g_pump_round() ? 0 : idle + 1;
++}
++
++std::vector<UlPdu> drain_ul()
++{
++    std::lock_guard<std::mutex> lk(g_lock);
++    std::vector<UlPdu> out; out.swap(g_ul); return out;
++}
++
++std::vector<StateEdge> drain_states()
++{
++    std::lock_guard<std::mutex> lk(g_lock);
++    std::vector<StateEdge> out; out.swap(g_states); return out;
++}
++
++}
++
++extern "C" bool ue_embed_active(void) { return ue_embed::active(); }
++extern "C" void ue_embed_push_ul(int channel, const uint8_t *data, size_t len) { ue_embed::push_ul(channel, data, len); }
++extern "C" void ue_embed_push_state(int type, int from, int to) { ue_embed::push_state(type, from, to); }
++extern "C" void ue_embed_register_pump_c(bool (*pr)(void)) { ue_embed::register_pump(pr); }
++
++extern "C" void oai_embed_start(void) { ue_embed_start(); }
+diff --git a/executables/nr-uesoftmodem.c b/executables/nr-uesoftmodem.c
+index d5896bbffd..7814944123 100644
+--- a/executables/nr-uesoftmodem.c
++++ b/executables/nr-uesoftmodem.c
+@@ -22,6 +22,7 @@
+ 
+ #define _GNU_SOURCE             /* See feature_test_macros(7) */
+ #include <sched.h>
++#include "executables/embed/ue_embed_c.h"
+ #include <stdbool.h>
+ #include <signal.h>
+ 
+@@ -149,11 +150,14 @@ int create_tasks_nrue(uint32_t ue_nb) {
+         return -1;
+       }
+     }
+-    const ittiTask_parms_t parmsNAS = {NULL, nas_nrue};
+-    if (itti_create_task(TASK_NAS_NRUE, nas_nrue_task, &parmsNAS) < 0) {
+-      LOG_E(NR_RRC, "Create task for NAS UE failed\n");
+-      return -1;
+-    }
++    // Do not start the NAS task, we will run it in the RRC task
++    // to have a single thread for the UE.
++    //
++    // const ittiTask_parms_t parmsNAS = {NULL, nas_nrue};
++    // if (itti_create_task(TASK_NAS_NRUE, nas_nrue_task, &parmsNAS) < 0) {
++    //   LOG_E(NR_RRC, "Create task for NAS UE failed\n");
++    //   return -1;
++    // }
+   }
+ 
+   itti_wait_ready(0);
+@@ -317,7 +321,7 @@ static void init_pdcp(int ue_id)
+     LOG_I(RLC, "Problem at RLC initiation \n");
+   }
+   nr_pdcp_layer_init();
+-  nr_pdcp_module_init(pdcp_initmask, ue_id);
++  // nr_pdcp_module_init(pdcp_initmask, ue_id);
+ }
+ 
+ // Stupid function addition because UE itti messages queues definition is common with eNB
+@@ -378,7 +382,7 @@ void start_oai_nrue_threads()
+       abort();
+     }
+ 
+-    init_nrUE_standalone_thread(ue_id_g);
++    // init_nrUE_standalone_thread(ue_id_g);
+ }
+ 
+ int NB_UE_INST = 1;
+@@ -413,7 +417,8 @@ int main(int argc, char **argv)
+ #if T_TRACER
+   T_Config_Init();
+ #endif
+-  initTpool(get_softmodem_params()->threadPoolConfig, &(nrUE_params.Tpool), cpumeas(CPUMEAS_GETSTATE));
++  // Try to disable the threadpool for now to have deterministic behavior
++  // initTpool(get_softmodem_params()->threadPoolConfig, &(nrUE_params.Tpool), cpumeas(CPUMEAS_GETSTATE));
+   //randominit (0);
+   set_taus_seed (0);
+ 
+@@ -549,6 +554,8 @@ int main(int argc, char **argv)
+     exit(-1); // need a softer mode
+   }
+ 
++  if (getenv("RALPH_EMBED_PEERS")) { oai_embed_start(); return 0; } // embed: driver+forkserver, no return
++
+   // Sleep a while before checking all parameters have been used
+   // Some are used directly in external threads, asynchronously
+   sleep(2);
+@@ -576,4 +583,3 @@ int main(int argc, char **argv)
+   free(pckg);
+   return 0;
+ }
+-
+diff --git a/executables/nr-uesoftmodem.h b/executables/nr-uesoftmodem.h
+index c323ff18b4..2cca648b0e 100644
+--- a/executables/nr-uesoftmodem.h
++++ b/executables/nr-uesoftmodem.h
+@@ -4,6 +4,7 @@
+ #include <executables/softmodem-common.h>
+ #include "common/utils/threadPool/thread-pool.h"
+ #include "PHY/defs_nr_UE.h"
++#include <stdint.h>
+ 
+ #define  CONFIG_HLP_IF_FREQ                "IF frequency for RF, if needed\n"
+ #define  CONFIG_HLP_IF_FREQ_OFF            "UL IF frequency offset for RF, if needed\n"
+diff --git a/peers/__pycache__/ue_drive.cpython-312.pyc b/peers/__pycache__/ue_drive.cpython-312.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..66371766164c2bb7e1d36d474ec5153960c38e56
+GIT binary patch
+literal 9509
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/peers/__pycache__/ue_peers.cpython-312.pyc b/peers/__pycache__/ue_peers.cpython-312.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8dca00034f5fa9f1612e61ba06763e2770b9a90
+GIT binary patch
+literal 909
+zcmX@j%ge>Uz`$^pyDY1Wk%8echy%k+P{wB|1_p-d3@HpLj5!QZ5SlTHF@>pxA&RMz
+zQIq*4NTFXcBZz`xHU<U;W(Ed^&n}E0y_^gsaM>)FxlpAbs)iwjaShXIs0<@R2`fkx
+zgiAmK7-xaZ1hWuC7AJxYW7ROEFvCnrVM$?K!?qga5(Wl_TE-g260m<kYUAPNp@_1B
+z<UqJY7({|_3VRK*`$a%vsCYG$o5obd#=x)|>Q_dF6pj>z9PV1C8m25ss1hWq21#Wl
+zgEB*j08CPap@^B0A(ElTxtyVbIg+8AQIpdzM3eCrM`}f8aY=lBb`?))YJ5RzYEiLX
+zerd@q#>AH(OEnp9aVC|frKJ{S=A~CDz?Br2Bo>ueDHN6FrDPV_sun2}WTx1vrWAn!
+zT$A?}Q-1L+j@-oT)RfGk;#(~F1*v(rSPBwLGH$VC<!9#IVlJ*MzQtBtk^-^{M5h)N
+z-D39-b}cH(FS^BAP?VWha*HiJwWJ_3<rYV2YJ5sjW?AYj=AzO(P3Bu{5NmI-<m9KP
+z6@fyv7!)B23JSl(^z#!l^}*iIhdZ{Q@)j%D!9@}b3=E)HDz0N-U}#|Yz{1ALdxwLo
+zpSzQLg4=?Ss~lQ)_=Tr9O?RK@KHX=c&jPU(a+gIcb|{|^yu$C@!E!@XvWK~c3rc<A
+zU|{9Cz@@W+Z4c9a&YhgQxi9FuT;y`O!s7avMfe5_PrFZ}&jhinED}Gy@G|fSe_~){
+z<-N(l^MRR>mG@V%5Ca24lcS`QFvB5XPA7ThLvoBx^30mdMH~za3`M*k0_5D444*-f
+zSR~HC!0?O1CO1E&G$+-rNSc9x0Te-CV?Ho5GBSQ<V_@XE&A|1Ug_lvX2$aPD3;VvR
+
+literal 0
+HcmV?d00001
+
+diff --git a/start_ue.sh b/start_ue.sh
+new file mode 100755
+index 0000000000..04129bf700
+--- /dev/null
++++ b/start_ue.sh
+@@ -0,0 +1,27 @@
++#! /bin/bash
++# Launch the BaseSCOPE-embedded nr-UE in-process (embed mode: no UDP port/instance).
++# The UE boots to camp, then the embedded CPython driver (peers/ue_drive.py) takes over.
++# Override any of the RALPH_* below; defaults match the built image layout.
++set -e
++
++kill_descendant_processes() {
++    local pid="$1" and_self="${2:-false}"
++    if children="$(pgrep -P "$pid")"; then
++        for child in $children; do kill_descendant_processes "$child" true; done
++    fi
++    [[ "$and_self" == true ]] && kill -9 "$pid"
++}
++trap 'kill_descendant_processes $$' SIGTERM
++
++BIN="${UE_BIN:-/usr/local/bin/oaiue-embed}"
++OAI_CONF="${OAI_CONF:-/impl/ue_configs/oai.conf}"
++export RALPH_EMBED_PEERS=1
++export RALPH_UE_CFG="${RALPH_UE_CFG:-/impl/configs/OAI.yaml}"
++export RALPH_PEERS_DIR="${RALPH_PEERS_DIR:-/impl/peers/oai}"
++export PYTHONPATH="${PYTHONPATH:-/impl/basescope-brain:${RALPH_PEERS_DIR}}"
++export RALPH_RUNDIR="${RALPH_RUNDIR:-/tmp/oai-embed}"
++
++env LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-/usr/local/lib}" \
++    "$BIN" --emulate-l1 -O "$OAI_CONF" &
++main_pid=$!
++wait $main_pid
+-- 
+2.55.0
+

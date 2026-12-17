@@ -1,0 +1,44 @@
+diff --git a/qcore/src/data/ksi.rs b/qcore/src/data/ksi.rs
+index f91e358..d88485f 100644
+--- a/qcore/src/data/ksi.rs
++++ b/qcore/src/data/ksi.rs
+@@ -2,6 +2,23 @@
+ pub struct Ksi(pub u8);
+ impl Default for Ksi {
+     fn default() -> Self {
++        // QCORE_NAS_KSI=<0..6> makes the first authentication of this process use that key
++        // set identifier.  A replayed basescope seed carries the ngKSI the EMULATOR's own
++        // AuthenticationRequest used -- always 0 -- while ours advances once per
++        // authentication, so whether the UE sees 0 depends on how many attaches this
++        // process already served; one stray camp during startup shifts it.  On a mismatch
++        // the seed's SecurityModeCommand names a key set the UE does not hold and
++        // registration is denied: the same word gave 3/3 slots served and the target assert
++        // with a matching ngKSI, 1/4 slots and `C5GREG: 0,8` without.  Setting it lets the
++        // seed's bytes go out VERBATIM instead of editing the artifact under test.
++        // Inert unless set.
++        if let Ok(v) = std::env::var("QCORE_NAS_KSI") {
++            if let Ok(n) = v.parse::<u8>() {
++                if n < 7 {
++                    return Self(Self::seed_for(n));
++                }
++            }
++        }
+         Self(Self::MAX_VALUE)
+     }
+ }
+@@ -10,4 +27,15 @@ impl Ksi {
+     pub fn inc(&mut self) {
+         self.0 = (self.0 + 1) % 7
+     }
++
++    /// Starting value, so that the FIRST `inc()` lands on `want`.
++    ///
++    /// Research hook for `QCORE_NAS_KSI` (see `Default`).  It has to bias the seed of the
++    /// sequence rather than clamp `inc()`: `inc()` is also how the authentication procedure
++    /// implements `NasAuthOutcome::RetryWithNewKSI`, so clamping it makes the retry reuse
++    /// the failed key set and registration dies with "Successive auth failures
++    /// RetryWithNewKSI" -- measured, that is exactly what a first attempt at this did.
++    fn seed_for(want: u8) -> u8 {
++        (want + Self::MAX_VALUE) % 7
++    }
+ }

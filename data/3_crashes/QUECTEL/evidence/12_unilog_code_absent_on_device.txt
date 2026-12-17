@@ -1,0 +1,8 @@
+live device, CP running (AT=READY), stock md5 dd0215b967ff863597e76c72755b4ee5
+control: known code 0x8fd139de         70f218fb042806d170f21cf9032802d0
+end of Ghidra image     0x90620d40     ffffffffffffffffffffffffffffffff
+UNILOG site             0x9065d8ee     41414141414141414141414141414141
+UNILOG store A          0x9065d91a     41414141414141414141414141414141
+UNILOG store B          0x9065e6ba     41414141414141414141414141414141
+array base literal      0x9065d960     41414141414141414141414141414141
+array base itself       0x90736ec0     0c000000c80000000000000005000000

@@ -1,0 +1,154 @@
+# QEMU-rehost learning stack (UNISOC UDX710), driven by ae/experiments/e1_learning.
+#
+#   sul     - basescope-qemu: the Python SUL server boots the QEMU forkserver, owns the
+#             shared snapshot tree and serves membership queries over a Unix socket.
+#   learner - basescope-tools: the LearnLib client (learner/, qemulearner.App) on that socket.
+#
+# Both images are built by `ae/ae.sh setup`, which also builds the learner jar into
+# learner/app/build (mounted below).  Outputs -> ${LEARN_OUT:-./run-out}.
+#
+#   LEARN_OUT=/abs/out docker compose up        # what e1_learning runs
+#   docker compose logs -f learner              # [round N] states=...
+
+services:
+  sul:
+    image: basescope-qemu
+    init: true                                     # reap the tree's re-parented node procs
+    working_dir: /rehost
+    environment:
+      # RALPH_SUL_TRACE=1 -> [sul-recv] (worker dispatch / in_flight) + [sul-fork] (root vs
+      # node resume + live concurrency) + [sul-mgr] (MINT begin, evict) on stderr.
+      - RALPH_SUL_TRACE=${RALPH_SUL_TRACE:-0}
+      # RALPH_SUL_DUMP=<file> -> JSONL of every (word->output) + LIVE [sul-CONFLICT] logging
+      # when a shared prefix disagrees (the learner's ConflictException). Point it into /out.
+      - RALPH_SUL_DUMP=${RALPH_SUL_DUMP:-}
+      # Boundary-snapshot output model (state half = memory snapshot diff at the quiesce
+      # boundary, not the setter-ring sequence).  ON by default: it is REQUIRED for
+      # resume==fresh byte-identity -- it also disables the fork_server sync-pump whose
+      # extra peer step corrupted message suffixes (the multi-symbol conn_state
+      # ConflictException).  Set to 0 only to reproduce the old sequence model.
+      - RALPH_STATE_SNAPSHOT=${RALPH_STATE_SNAPSHOT:-1}
+      # state types left out of the memory annotation (the paper's UDX710 run: 0x206,0x208,0x209)
+      - RALPH_STATE_DROP=${RALPH_STATE_DROP:-}
+      # MODE selects the topology (default: one shared tree):
+      #   SHARED=1 (default)         -> --instances=1 --shared : ONE cache, N workers, but
+      #                                 forks serialize on root.lock.
+      #   SHARED= SNAPSHOT=1         -> --snapshot --instances=N : N INDEPENDENT trees, one
+      #                                 query each => guaranteed N-way parallel, no shared
+      #                                 lock; costs N x RAM + redundant minting. Cap nodes.
+      - SHARED=${SHARED-1}
+      - SNAPSHOT=${SNAPSHOT-}
+      - INSTANCES=${INSTANCES:-1}
+      - TREE_K=${TREE_K:-2}
+      - MAX_NODES=${MAX_NODES:-4096}                # per-instance node cap (LRU); lower it
+                                                     # (~64) for --snapshot so N trees fit RAM
+      # per-node RSS shrinkers (reach the QEMU child via run_case.sh):
+      - RALPH_QEMU_TB_SIZE=${RALPH_QEMU_TB_SIZE:-}  # e.g. 32 -> cap TCG cache (-100..200MB/node)
+      - RALPH_QEMU_MEM_MERGE=${RALPH_QEMU_MEM_MERGE:-}  # 1 -> KSM-dedupe the shared boot image
+      - RALPH_QEMU_SEED=${RALPH_QEMU_SEED:-}        # fixed n -> reproducible boots across --snapshot instances
+      # QEMU embeds CPython (peers/driver); an UNPINNED hash seed makes str/bytes dict/set
+      # iteration order differ PER PROCESS -> different message bytes / UL classification
+      # across the 50 instances -> ConflictException. Pin it (0=disable randomization).
+      - PYTHONHASHSEED=${PYTHONHASHSEED:-0}
+      # per-child WALL-CLOCK backstop (fork_server.c, default 10s). Under load a drive can
+      # cross it, get SIGALRM-killed mid-drive -> truncated output padded with STOP ->
+      # same word gives real-output vs STOP on different instances -> ConflictException.
+      # Raise it well above the slowest drive so it only ever fires on a genuine wedge.
+      - RALPH_FORKSRV_TIMEOUT=${RALPH_FORKSRV_TIMEOUT:-300}
+      # RESUME.  A run lives in ONE dir under /out: cache.jsonl (the query dump the learner
+      # replays), config.properties, and model-*.dot.  Unset LEARN_RESUME_DIR => a fresh
+      # run-YYYY_MM_DD_HH_MM_SS dir is minted and its path published to the learner via
+      # /out/.active_run.  LEARN_RESUME_DIR=<name> resumes /out/<name>; if that run crashed with a
+      # ConflictException, its poisoned tail is dropped (last LEARN_RESUME_DROP records, default
+      # 100k) before the learner replays.  RALPH_SUL_DUMP is managed automatically (forced to
+      # <rundir>/cache.jsonl), so any value you pass for it is ignored.
+      - LEARN_RESUME_DIR=${LEARN_RESUME_DIR:-}
+      - LEARN_RESUME_DROP=${LEARN_RESUME_DROP:-100000}
+      # WITH-MEMORY vs WITHOUT-MEMORY.  1 (default) = every output carries the
+      # {state->transitions} annotation; 0 = the learner sees only the OTA response.  It is
+      # filtered in the SUL, so flipping it costs no rebuild.  Until now it reached the SUL
+      # only on the run_campaign.py path (which passes -e REPORT_STATES), so a plain
+      # `docker compose up` learned with-memory no matter what you set on the command line.
+      - REPORT_STATES=${REPORT_STATES:-1}
+    command:
+      - bash
+      - -lc
+      - |
+        exec python3 /impl/0_qemu_learner/sul/qemu_sul_server.py \
+          --instances="$${INSTANCES}" $${SHARED:+--shared} $${SNAPSHOT:+--snapshot} \
+          --tree-k="$${TREE_K}" --max-nodes="$${MAX_NODES}" \
+          --qemu-dir=/rehost \
+          --input-bin=/impl/0_qemu_learner/sul/dummy_input.bin \
+          --work-root=/out/sulwork \
+          --socket=/sock/qemu_sul.sock
+        # OLD WAIT_MSI camp-driving fork: add --drive-camp (and set ALPHABET=alpha_focused.txt)
+    volumes:
+      # the state-annotation table the paper's UDX710 run learned with (rehost peers, 2026-08-18)
+      - ./udx710/learning/nr_state_probes.py:/rehost/peers/5gharness/nr_state_probes.py:ro
+      - sock:/sock
+      - ${LEARN_OUT:-./run-out}:/out
+      - ./learner:/impl/0_qemu_learner   # the learner jar is built here by ae.sh setup
+    ulimits:
+      nofile: 65536
+    pids_limit: -1                                 # the snapshot tree spawns many node procs
+    shm_size: "1g"
+    # HARD memory guard: at ~385MB per parked QEMU, INSTANCES x MAX_NODES x 0.385GB must
+    # stay well under host RAM or you swap-thrash into an OOM spiral. Cap the container so a
+    # bad budget fails cleanly instead of taking the host down. 0 = unlimited (old behaviour).
+    mem_limit: ${MEM_LIMIT:-0}
+    memswap_limit: ${MEM_LIMIT:-0}                  # = mem_limit -> NO swap (thrash is worse than a clean fail)
+
+  learner:
+    image: basescope-tools
+    depends_on:
+      - sul
+    working_dir: /impl/0_qemu_learner
+    command:
+      - bash
+      - -lc
+      - |
+        # Probe by actually CONNECTING, not just stat'ing the file: a stale socket left
+        # in the persistent `sock` volume by a prior run passes `[ -S ]` immediately but
+        # connect-refuses until the SUL finishes booting the tree and binds fresh.
+        echo "waiting for SUL to ACCEPT on /sock/qemu_sul.sock ..."
+        until python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect("/sock/qemu_sul.sock")' 2>/dev/null; do sleep 3; done
+        # The SUL publishes the resolved run dir (fresh timestamp or the resumed one) here BEFORE
+        # it binds the socket, so by now .active_run exists; follow it so both containers agree.
+        until [ -s /out/.active_run ]; do sleep 1; done
+        RUNDIR=$(cat /out/.active_run)
+        # REPORT_STATES STAMP.  The query cache records OUTPUTS, and REPORT_STATES changes
+        # what an output IS -- resuming a with-memory cache under REPORT_STATES=0 replays
+        # annotated answers the SUL will no longer produce, silently mixing the two arms of
+        # the comparison into one model.  run_campaign.py has refused that since it was
+        # written; the compose path had no such guard, so the same mistake was one
+        # `docker compose up` away.  Checked HERE because this is the first point at which
+        # the run dir is known -- the SUL resolves it and publishes .active_run.
+        WANT="${REPORT_STATES:-1}"
+        STAMP="$$RUNDIR/report_states"
+        if [ -f "$$STAMP" ]; then
+          PREV=$(cat "$$STAMP" 2>/dev/null || true)
+          if [ -n "$$PREV" ] && [ "$$PREV" != "$$WANT" ]; then
+            echo "[compose] REFUSING: $$RUNDIR was learned with REPORT_STATES=$$PREV, you asked for $$WANT." >&2
+            echo "[compose] The cache stores outputs and this setting changes what an output is." >&2
+            echo "[compose] Use a fresh run dir (or LEARN_RESUME_DIR=) instead of mixing them." >&2
+            exit 1
+          fi
+        fi
+        printf '%s' "$$WANT" > "$$STAMP"
+        echo "SUL accepting; run dir = $$RUNDIR; REPORT_STATES=$$WANT; starting learner"
+        exec java -cp 'app/build/libs/app.jar:app/build/externalLibs/*' qemulearner.App \
+          --alphabet-file "config/${ALPHABET:-alpha_nas.txt}" \
+          --socket /sock/qemu_sul.sock \
+          --learner "${LEARNER:-ttt}" --workers "${WORKERS:-8}" \
+          --eq-bound "${EQ_BOUND:-100}" \
+          --eq-rnd-length "${EQ_RND_LENGTH:-2}" \
+          --eq-max-len "${EQ_MAX_LEN:-0}" \
+          --max-queries "${MAX_QUERIES:-0}" \
+          --run-dir "$$RUNDIR"
+    volumes:
+      - sock:/sock
+      - ${LEARN_OUT:-./run-out}:/out
+      - ./learner:/impl/0_qemu_learner   # the learner jar is built here by ae.sh setup
+
+volumes:
+  sock:

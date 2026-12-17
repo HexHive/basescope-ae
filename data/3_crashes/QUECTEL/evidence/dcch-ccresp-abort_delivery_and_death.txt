@@ -1,0 +1,37 @@
+    *** DL-DCCH INJECTION ARMED *** 32 bytes, count=1, skip=0, match=28866fc0
+    *** DL-DCCH #0 *** srb=1 len=7 head=28808fc00b6020
+    *** DL-DCCH #0 *** not the target, passing through
+    *** DL-DCCH #1 *** srb=1 len=45 head=28854fc00ac00040
+    *** DL-DCCH #1 *** not the target, passing through
+    *** DL-DCCH #2 *** srb=1 len=21 head=28824fc06efcdf08
+    *** DL-DCCH #2 *** not the target, passing through
+    *** DL-DCCH #3 *** srb=1 len=8 head=3402012001013400
+    *** DL-DCCH #3 *** not the target, passing through
+    *** DL-DCCH #4 *** srb=1 len=54 head=28866fc054a72b57
+    *** DL-DCCH INJECTION FIRED *** PDU #4: replaced 54 bytes with 32 crafted
+    *** DL-DCCH INJECTION SEQ#1 *** sent 202 crafted bytes on the next SN
+[NRPAL][HW] insert msg to queue, before insert, tx queue info: queue_in=2, queue_out=2.
+[NRPAL][HW] Trigger INT
+NRPAL:cardid=0,length=16,msg_type=1014
+[NRPAL] MSG_ID_NRPAL_RRC_PHY_SERVING_CELL_MEAS_CONFIG_CNF received!!!
+PAL:ForceToOOC flag is true, after adjust, the rsrp=3072, rsrq=2600556544
+RRC:Cell is selected Successfully while UE is in UE_STATE_RESELECTING_CELL!
+MN_AL
+ Handle the RRC Private Queue.
+NRPAL:cardid=0,length=16,msg_type=7307
+[NRPAL] Handle the RRC Private Queue.
+nr_mac_rx_normal: pscp_ctc_mode_req_handler: v_ctc_mode=0
+[NRPAL] Handle the RRC Private Queue.
+[NRPAL] transmission requestion from L2 for msg(=6025).
+[NRPAL] Handle the RRC Private Queue.
+[NRPAL] send msg to tx queue(type=1).
+[NRPAL] is_private_queue_exist=0.
+[NRPAL][HW] alloc share memory for msg(=6025)
+[NRPAL][HW] dynamic alloc share memory for NRPAL_MESSAGE_T.
+[NRPAL][HW] insert msg to queue, before insert, tx queue info: queue_in=19, queue_out=19.
+[NRPAL][HW] Trigger INT
+NRPAL:cardid=0,length=10824,msg_type=6502
+NRPAL_HandleReceivedMessage.msg_body_addr=0x8f63f170,length=10816,buf_idx=2
+NRL2: MSG_ID_NGRANT_TO_ULDATA_RB_CONFIG_REQ(before): 0x1966, len: 10816
+NRL2: MSG_ID_NGRANT_TO_ULDATA_RB_CONFIG_REQ(after): 0x1966, len: 10816
+D*D*

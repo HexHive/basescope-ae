@@ -1,0 +1,11 @@
+1400700416: sbuf_1168_512, len = 41728, rdptr = 0xb00, wtptr = 0xb00, tick = 3882031616
+sbuf_write
+[ASSERT] TXAS_SystemAssert Modem Assert: MM Task  PS CP assert in file PS/sdi/osa/threadx/src/osa_threadx_buff_mgr.c line 1035 exp=Writing in buffer memory  beyond the allocated size info=[]
+[ASSERT] Modem Assert Exception on core: 0
+[SCRATCH] 0000  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0010  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0020  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0030  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[HEXDUMP ASSERT] 0000  a3 00 00 00 06 00 00 00 00 00 00 00 ff ff ff ff  ................
+[HEXDUMP ASSERT] 0010  38 27 c5 91 02 00 00 00 94 04 60 8a 00 00 00 00  8'........`.....
+[HEXDUMP ASSERT] 0020  68 69 fc 8f 94 04 60 8a 00 00 00 00 00 00 00 00  hi....`.........

@@ -1,0 +1,1 @@
+["RRC-DLInformationTransfer-MM-AuthenticationRequest0", "RRC-DLInformationTransfer-MM-SecurityModeCommand3", "RRC-DLInformationTransfer-MM-RegistrationAccept2", "RRC-DLInformationTransfer-MM-DeRegistrationRequest2", "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept", "RRC-UECapabilityReq"]

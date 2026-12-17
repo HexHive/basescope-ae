@@ -1,0 +1,23 @@
+# trimmed from the raw run log: result lines, crit-hook records and the forkserver arm.
+# full logs (while the boxes last): hexhive010:/root/scratch/rc12/
+
+fork_server: armed pc=0x00000000 hits=1 fork_icount=0 end_pc=none budget=7500000000 alarm=60s buf=0x0 bufreg=-1 max=4096 input=/work/out/N_ota/input.bin
+fork_server: ON-DEMAND arm requested at icount=571022618 (case milestone reached)
+fork_server: fork point reached (icount trigger) icount=571022619
+fork_server: 10 RAM block(s) made fork-inheritable
+fork_server: handshake sent, waiting for client
+### forkserver up
+=== ota_maxleak_P62_L109.bsfz                rep=0 status=0x00000000 sig=0 edges= 28712 map=c7b02891e97848f6
+=== ota_ctrl_P62_L110.bsfz                   rep=0 status=0x00000006 sig=6 edges= 18028 map=29b6cd5b9502cbb1
+    |   bt: 0x90a9f01a 0x90bc2b12 0x8ffc5c8a 0x90a9f01a 0x90bc2b12 0x8ffc2b54 0x8f959748 0x90bc2b02 0x90bc2b04 0x8fd139de 0x8ffc5c9c 0x90302310
+    | CRASH hook=assert_failure category=assert severity=critical pc=0x8ffc6a1e cpu=0 hits=1
+    |   r0=0x8fab83f0 r1=0x8fab83b8 r2=0x0000040b r3=0x00000007 lr=0x8fab8327 sp=0x91146860
+    |   msg="Writing in buffer memory  beyond the allocated size" file="PS/sdi/osa/threadx/src/osa_threadx_buff_mgr.c" line=1035 icount=585307481
+=== ota_leak_P10_L33.bsfz                    rep=0 status=0x00000000 sig=0 edges= 28546 map=18aeed2795220f70
+=== ota_minimal_dos.bsfz                     rep=0 status=0x00000006 sig=6 edges= 17751 map=36c851e371d7db2a
+    |   bt: 0x90a12da6 0x90bc2b12 0x8ffc5c8a 0x90a12da6 0x90bc2b12 0x8ffc2b54 0x8f959748 0x90bc2b02 0x90bc2b04 0x8fd139de 0x8ffc5c9c 0x90302310
+    | CRASH hook=assert_failure category=assert severity=critical pc=0x8ffc6a1e cpu=0 hits=1
+    |   r0=0x8fab83f0 r1=0x8fab83b8 r2=0x0000040b r3=0x00000007 lr=0x8fab8327 sp=0x91146860
+    |   msg="Writing in buffer memory  beyond the allocated size" file="PS/sdi/osa/threadx/src/osa_threadx_buff_mgr.c" line=1035 icount=585146979
+=== ota_printable_P62.bsfz                   rep=0 status=0x00000000 sig=0 edges= 28715 map=1bd6cd4dd3763146
+fork_server: control pipe closed, exiting

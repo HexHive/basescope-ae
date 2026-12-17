@@ -1,0 +1,106 @@
+EPSILON
+RRCReconfigurationComplete
+RRCReconfigurationComplete+RRCSetupRequest
+RRCReconfigurationComplete+ULInformationTransfer[RegistrationRequest]
+RRCReconfigurationComplete+ULInformationTransfer[ULNASTransport
+RRCSetupRequest
+STOP
+SecurityModeComplete
+SecurityModeComplete+ULInformationTransfer[RegistrationRequest]
+SecurityModeComplete+ULInformationTransfer[ULNASTransport
+SecurityModeFailure
+SecurityModeFailure+RRCSetupRequest
+SecurityModeFailure+ULInformationTransfer[RegistrationRequest]
+SecurityModeFailure+ULInformationTransfer[ULNASTransport
+UECapabilityInformation
+UECapabilityInformation+RRCSetupRequest
+UECapabilityInformation+ULInformationTransfer[RegistrationRequest]
+UECapabilityInformation+ULInformationTransfer[ULNASTransport
+ULInformationTransfer[5GMM(0x51)]
+ULInformationTransfer[5GMM(0x51)]+ULInformationTransfer[ULNASTransport
+ULInformationTransfer[5GMMStatus]
+ULInformationTransfer[5GMMStatus]+ULInformationTransfer[ULNASTransport
+ULInformationTransfer[AuthenticationFailure]
+ULInformationTransfer[AuthenticationFailure]+RRCSetupRequest
+ULInformationTransfer[AuthenticationFailure]+ULInformationTransfer[ULNASTransport
+ULInformationTransfer[AuthenticationResponse]
+ULInformationTransfer[ConfigurationUpdateComplete]
+ULInformationTransfer[ConfigurationUpdateComplete]+RRCSetupRequest
+ULInformationTransfer[ConfigurationUpdateComplete]+ULInformationTransfer[ULNASTransport
+ULInformationTransfer[DeregistrationAccept(NW)]
+ULInformationTransfer[IdentityResponse]
+ULInformationTransfer[IdentityResponse]+RRCSetupRequest
+ULInformationTransfer[IdentityResponse]+ULInformationTransfer[ULNASTransport
+ULInformationTransfer[RegistrationComplete]
+ULInformationTransfer[RegistrationRequest]
+ULInformationTransfer[SecurityModeComplete]
+ULInformationTransfer[SecurityModeComplete]+RRCSetupRequest
+ULInformationTransfer[SecurityModeComplete]+ULInformationTransfer[ULNASTransport
+ULInformationTransfer[SecurityModeReject]
+ULInformationTransfer[ULNASTransport
+{0x20a:0->2;0x20c:1->2;0x20d:2->0;0x304:1->0} EPSILON
+{0x20a:0->2;0x20c:1->2} EPSILON
+{0x20c:1->2} EPSILON
+{0x20d:0->2} ULInformationTransfer[SecurityModeComplete]
+{0x20d:2->0;0x304:0->1} EPSILON
+{0x20d:2->0;0x304:0->1} RRCSetupRequest
+{0x20d:2->0;0x304:0->1} ULInformationTransfer[ULNASTransport
+{0x20d:2->0;0x304:1->0} EPSILON
+{0x20d:2->0;0x304:4->0} EPSILON
+{0x20d:2->0} EPSILON
+{0x20d:2->0} RRCReconfigurationComplete
+{0x20d:2->0} RRCReconfigurationComplete+RRCSetupRequest
+{0x20d:2->0} RRCSetupRequest
+{0x20d:2->0} SecurityModeComplete
+{0x20d:2->0} SecurityModeComplete+RRCSetupRequest
+{0x20d:2->0} SecurityModeFailure
+{0x20d:2->0} SecurityModeFailure+RRCSetupRequest
+{0x20d:2->0} UECapabilityInformation
+{0x20d:2->0} UECapabilityInformation+RRCSetupRequest
+{0x20d:2->0} ULInformationTransfer[ULNASTransport
+{0x304:0->1;0x304:0->1} RRCReconfigurationComplete+ULInformationTransfer[ULNASTransport
+{0x304:0->1;0x304:0->1} SecurityModeFailure+ULInformationTransfer[ULNASTransport
+{0x304:0->1;0x304:0->1} ULInformationTransfer[ULNASTransport
+{0x304:0->1} EPSILON
+{0x304:0->1} RRCReconfigurationComplete+ULInformationTransfer[ULNASTransport
+{0x304:0->1} RRCSetupRequest
+{0x304:0->1} SecurityModeComplete+ULInformationTransfer[ULNASTransport
+{0x304:0->1} SecurityModeFailure+ULInformationTransfer[ULNASTransport
+{0x304:0->1} UECapabilityInformation+ULInformationTransfer[ULNASTransport
+{0x304:0->1} ULInformationTransfer[5GMM(0x51)]+ULInformationTransfer[ULNASTransport
+{0x304:0->1} ULInformationTransfer[5GMMStatus]+ULInformationTransfer[ULNASTransport
+{0x304:0->1} ULInformationTransfer[AuthenticationFailure]+ULInformationTransfer[ULNASTransport
+{0x304:0->1} ULInformationTransfer[ConfigurationUpdateComplete]+ULInformationTransfer[ULNASTransport
+{0x304:0->1} ULInformationTransfer[IdentityResponse]+ULInformationTransfer[ULNASTransport
+{0x304:0->1} ULInformationTransfer[RegistrationRequest]+ULInformationTransfer[ULNASTransport
+{0x304:0->1} ULInformationTransfer[SecurityModeComplete]+ULInformationTransfer[ULNASTransport
+{0x304:0->1} ULInformationTransfer[ULNASTransport
+{0x304:1->0;0x304:1->0} ULInformationTransfer[DeregistrationAccept(NW)]
+{0x304:1->0} EPSILON
+{0x304:1->0} ULInformationTransfer[DeregistrationAccept(NW)]
+{0x304:1->4;0x304:0->1} ULInformationTransfer[ULNASTransport
+{0x304:1->4} EPSILON
+{0x304:1->4} ULInformationTransfer[ULNASTransport
+{0x304:2->0} EPSILON
+{0x304:2->0} ULInformationTransfer[DeregistrationAccept(NW)]
+{0x304:2->0} ULInformationTransfer[RegistrationRequest]
+{0x304:2->1;0x304:0->1} RRCReconfigurationComplete+ULInformationTransfer[ULNASTransport
+{0x304:2->1;0x304:0->1} SecurityModeFailure+ULInformationTransfer[ULNASTransport
+{0x304:2->1} RRCReconfigurationComplete+ULInformationTransfer[ULNASTransport
+{0x304:2->1} SecurityModeFailure+ULInformationTransfer[ULNASTransport
+{0x304:4->0;0x304:1->0} ULInformationTransfer[DeregistrationAccept(NW)]
+{0x304:4->0;0x304:4->0;0x304:1->0;0x304:1->0} ULInformationTransfer[DeregistrationAccept(NW)]
+{0x304:4->0;0x304:4->0;0x304:1->0} ULInformationTransfer[DeregistrationAccept(NW)]
+{0x304:4->0;0x304:4->0;0x304:4->0;0x304:1->0} ULInformationTransfer[DeregistrationAccept(NW)]
+{0x304:4->0;0x304:4->0;0x304:4->0} ULInformationTransfer[DeregistrationAccept(NW)]
+{0x304:4->0;0x304:4->0} ULInformationTransfer[DeregistrationAccept(NW)]
+{0x304:4->0} EPSILON
+{0x304:4->0} RRCReconfigurationComplete+ULInformationTransfer[ULNASTransport
+{0x304:4->0} SecurityModeFailure+ULInformationTransfer[ULNASTransport
+{0x304:4->0} ULInformationTransfer[DeregistrationAccept(NW)]
+{0x304:4->0} ULInformationTransfer[RegistrationRequest]
+{0x304:4->1;0x304:0->1} RRCReconfigurationComplete+ULInformationTransfer[ULNASTransport
+{0x304:4->1;0x304:0->1} SecurityModeFailure+ULInformationTransfer[ULNASTransport
+{0x304:4->1} RRCReconfigurationComplete+ULInformationTransfer[ULNASTransport
+{0x304:4->1} SecurityModeFailure+ULInformationTransfer[ULNASTransport
+{0x304:4->2} EPSILON

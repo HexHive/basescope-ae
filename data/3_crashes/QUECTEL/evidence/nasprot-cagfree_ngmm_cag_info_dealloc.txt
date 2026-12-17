@@ -1,0 +1,22 @@
+ 60 
+nr_sec_al cipheringKeyHandle=0x92ddd9c0,integrityKeyHandle=0x92ddd9a8
+NGMM: ngmm_cag_info_dealloc() called
+al_handle_msg
+nr_hal_serve_sec_msg_queue
+nr_hal: sec in PROCESS
+= 2421390590, rdptr = 0x4, wtptr = 0x2, tick = 137
+sbuf_write
+[ASSERT] TXAS_SystemAssert Modem Assert: MM Task  PS CP assert in file chip_drv/chip_module/misc/cp/threadx_assert.c line 7365 exp=Abort exception handler ! info=[]
+[ASSERT] Data Abort Exception on core: 0
+[ASSERT] r0  = 0x4e02b0d3 r1  = 0x87932204 r2  = 0x00000000 r3  = 0x00000000
+[ASSERT] r4  = 0x90bb92d8 r5  = 0x00000000 r6  = 0x00000008 r7  = 0x00000000
+[ASSERT] r8  = 0x00000008 r9  = 0x000008f7 r10 = 0x00000001 r11 = 0x00000000
+[ASSERT] r12 = 0x00000000 sp  = 0x911470d0 lr  = 0x8f8626db pc  = 0x902e9de6
+[SCRATCH] 0000  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0010  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0020  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0030  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[HEXDUMP ASSERT] 0000  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
+[HEXDUMP ASSERT] 0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
+[HEXDUMP ASSERT] 0020  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
+[HEXDUMP ASSERT] 0030  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................

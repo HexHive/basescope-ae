@@ -1,0 +1,1 @@
+["RRC-DLInformationTransfer-MM-RegistrationAccept0", "RRC-Release", "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-Status", "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"]

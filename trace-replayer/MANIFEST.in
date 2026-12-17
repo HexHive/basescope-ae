@@ -1,0 +1,5 @@
+# Exclude specific files from the package
+exclude src/pcap_reader.py
+exclude src/mini_core.py
+exclude src/nr_ue_mock.py
+exclude src/msg_modifier.py

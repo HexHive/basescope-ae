@@ -1,0 +1,62 @@
+From 1819e380292745b99f7b07d5cec61a97a0e19033 Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Fri, 14 Aug 2026 19:06:45 +0200
+Subject: [PATCH] embed: register bb_blind with atexit -- exit() bypassed the
+ wipe
+
+Blinding afl-fuzz worked for almost every exec (map size = 1, one constant
+hash) but leaked on a few: 4 of 20 queue entries came back +cov in a black-box
+arm, and edges_found parked at a constant 115 (0.67% of a 17200-byte map) that
+those leaks established.
+
+The explicit bb_blind() sits before ue_embed_afl_run()'s _exit, which every
+NORMAL exec reaches.  srsUE also leaves via plain exit() -- crash_handler.cc,
+lte/sf_worker.cc, nr/sf_worker.cc, bip.cc, arch_select.cc -- and those execs
+never wiped anything, handing afl-fuzz a full real map.
+
+atexit handlers run on exit() and are inherited across fork, so registering one
+in bb_init (forkserver parent, before __AFL_INIT) covers every exec child on
+every exit() path.  _exit still bypasses atexit, which is why the explicit call
+before _exit stays: the two cover disjoint paths and neither is redundant.
+
+Not covered, deliberately: abort() and fatal signals.  Those are crashes, and
+afl-fuzz routes them to crashes/ with its own virgin_crash accounting rather
+than into the queue, so they cannot grow the corpus of a black-box arm.
+
+Signed-off-by: dev <dev@local>
+---
+ srsue/src/embed/ue_forkserver.cpp | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/srsue/src/embed/ue_forkserver.cpp b/srsue/src/embed/ue_forkserver.cpp
+index 798339691..c14233f18 100644
+--- a/srsue/src/embed/ue_forkserver.cpp
++++ b/srsue/src/embed/ue_forkserver.cpp
+@@ -273,6 +273,9 @@ static uint8_t bb_classify(uint8_t v)
+ }
+ #endif
+ 
++// Forward: bb_init registers this with atexit (see there).
++void bb_blind();
++
+ // cap: how much to allocate.  Generous on purpose -- the real map size is not known yet
+ // (see bb_map_size), so we size for any target and use only the first bb_map_size() bytes.
+ bool bb_init(size_t cap)
+@@ -299,6 +302,14 @@ bool bb_init(size_t cap)
+     g_bb_seq = static_cast<uint32_t *>(c);
+     g_bb_virgin = static_cast<uint8_t *>(m);
+     g_bb_cap = cap;
++    // ANY exit() bypasses the explicit bb_blind() before _exit.  srsUE calls exit() from
++    // its crash handler, both PHY sf_workers and bip.cc, and each such exec handed
++    // afl-fuzz a FULL unwiped map: 4 of 20 queue entries came back +cov in a black-box
++    // arm, which is feedback the arm is defined by not having.  atexit handlers are
++    // inherited across fork, so registering here in the forkserver parent (before
++    // __AFL_INIT) covers every exec child.  _exit still bypasses atexit, which is exactly
++    // why the explicit call before _exit stays as well -- the two cover disjoint paths.
++    std::atexit([] { bb_blind(); });
+     return true;
+ #else
+     (void)cap;
+-- 
+2.55.0
+

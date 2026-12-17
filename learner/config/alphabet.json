@@ -1,0 +1,284 @@
+{
+  "_comment": "qemu_learner alphabet. Uses the FULL INPUT_ALPHABET layout (BaseSCOPE names). NAS-MM/NAS-SM symbols carry a security-header-type suffix digit (0-4). A preset = the RRC symbols + (each NAS base x the sec-header digits allowed by the preset, intersected with the digits that base actually defines). Timers added when enabled. Names must match BaseSCOPE Message.from_str exactly.  2026-08-13: added ServiceAccept/ServiceReject (MM) and PDUSessionRelease/Modification Command+Reject (SM).  BaseSCOPE's generators already built all six -- gen_nas_sm's handler table and gen_nas_mm's dispatch have had them all along -- they were simply absent from this alphabet, so the learner never had an edge for them and the seed selector could never choose one.  The SM half matters most: the alphabet could ESTABLISH a PDU session but never RELEASE or MODIFY one, so the entire session teardown path was unreachable -- which is the path the OPEN wrp_buffer_pool.c:596 double free is documented to live on.  The *Authent*/*Auth* symbols (PDUSessionAuthentication{Command,Result}, ServiceLevelAuthenticationCommand, NetworkSliceSpecAuth{Command,Result}) are deliberately NOT added yet: they carry EAP containers and need secondary-auth support the modem may stub out.  Then completed to the FULL generator alphabet: NetworkSliceSpecificAuth{Command,Result} (MM) and PDUSessionAuthentication{Command,Result} + ServiceLevelAuthenticationCommand (SM). These carry EAP containers, so they are also the only real feed for the EAP sub-mutator, which otherwise has a single EAP-bearing message in the whole corpus.  NB the dispatch names are NetworkSliceSpecificAuth*, not the class names NetworkSliceSpecAuth*.  The alphabet now covers every DL NAS type gen_nas_mm/gen_nas_sm can build: 15 MM + 10 SM.",
+  "rrc_symbols": [
+    "RRC-SIB1",
+    "RRC-Setup",
+    "RRC-Reject",
+    "RRC-Reconfiguration",
+    "RRC-Release",
+    "RRC-Reestablishment",
+    "RRC-SecurityModeCommand",
+    "RRC-UECapabilityReq",
+    "RRC-UEInformationReq",
+    "RRC-Paging"
+  ],
+  "nas_mm_bases": {
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-AuthenticationResult": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-AuthenticationReject": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-RegistrationAccept": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-RegistrationReject": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-DeRegistrationRequest": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-ConfigurationUpdateCommand": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-IdentityRequest": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-Notification": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-5GMMStatus": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-ServiceAccept": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-ServiceReject": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-NetworkSliceSpecificAuthCommand": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-NetworkSliceSpecificAuthResult": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "smc_base": "RRC-DLInformationTransfer-MM-SecurityModeCommand",
+  "smc_digits": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "nas_sm_bases": {
+    "RRC-DLInformationTransfer-MM-DLNASTransport{h}-SM-PDUSessionEstablishmentAccept": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-DLNASTransport{h}-SM-PDUSessionEstablishmentReject": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-DLNASTransport{h}-SM-Status": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-DLNASTransport{h}-SM-PDUSessionReleaseCommand": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-DLNASTransport{h}-SM-PDUSessionReleaseReject": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-DLNASTransport{h}-SM-PDUSessionModificationCommand": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-DLNASTransport{h}-SM-PDUSessionModificationReject": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-DLNASTransport{h}-SM-PDUSessionAuthenticationCommand": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-DLNASTransport{h}-SM-PDUSessionAuthenticationResult": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "RRC-DLInformationTransfer-MM-DLNASTransport{h}-SM-ServiceLevelAuthenticationCommand": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "sec_header_presets": {
+    "full": {
+      "nas_mm": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "smc": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "nas_sm": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "mid": {
+      "nas_mm": [
+        0,
+        2
+      ],
+      "smc": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "nas_sm": [
+        0,
+        2
+      ]
+    },
+    "min": {
+      "nas_mm": [
+        0,
+        2
+      ],
+      "smc": [
+        0,
+        1,
+        2
+      ],
+      "nas_sm": [
+        0
+      ]
+    },
+    "basescope": {
+      "nas_mm": [
+        0,
+        2
+      ],
+      "smc": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "nas_sm": [
+        0,
+        2
+      ]
+    }
+  },
+  "timers": [
+    "WAIT-10s",
+    "WAIT-30s"
+  ],
+  "_presets_doc": {
+    "full": "TRULY full sec-header sweep 0-4 on every NAS base: NAS-MM 0/1/2/3/4, SMC 0/1/2/3/4, NAS-SM (DLNASTransport outer sec-header) 0/1/2/3/4.  1=integrity-only, 3=integrity-only+new-context are included so the learner/verifier can exercise a UE accepting an under-protected message.",
+    "mid": "0-2 only, plus SMC keeps type 3 (new-context needed to establish security): NAS 0/2, SMC 0/1/2/3",
+    "min": "0-2 only, no new-context anywhere: NAS 0/2, SMC 0/1/2",
+    "basescope": "The BaseSCOPE evaluation alphabet: plaintext and full-protection only on NAS (0/2), SMC keeping type 3 because new-context is what establishes security (0/1/2/3).  Header-IDENTICAL to `mid` by design -- what differs is that this is generated from the CURRENT base set (26 NAS bases), whereas alpha_mid.txt is a frozen older file kept as-is.  Drops the under-protected variants 1/3 on NAS that `full` carries, so it is ~2.2x cheaper to learn than full while keeping every message type."
+  },
+  "_usage": "effective = rrc_symbols + expand(nas_mm_bases, preset.nas_mm) + expand(smc_base, preset.smc) + expand(nas_sm_bases, preset.nas_sm) [+ timers]. Select via --alphabet full|mid|min and --timers on|off."
+}

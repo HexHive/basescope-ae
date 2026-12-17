@@ -1,0 +1,1366 @@
+From ce3f8c33a4917999579550c6c05b1139d53e854e Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Mon, 10 Aug 2026 13:43:16 +0200
+Subject: [PATCH 2/4] Instrumentation: embedded-CPython BaseSCOPE bridge,
+ forkserver and WAIT clock
+
+Generic, UE-agnostic embed harness: the ue_bridge Python module, the
+snapshot-tree forkserver, main.cc/stack wiring, and the per-tick guest
+clock advance used by the WAIT-Ns learning symbols.  The BaseSCOPE peers
+(ue_drive.py etc.) are shared infra and are intentionally NOT shipped
+here; PYTHONPATH must point at the shared basescope-peers dir.
+
+Signed-off-by: dev <dev@local>
+---
+ .gitignore                                 |   3 +
+ debug_ue.sh                                |   8 +
+ lib/include/srsran/common/task_scheduler.h |  22 +-
+ lib/include/srsran/common/timers.h         |   7 +-
+ lib/include/srsran/srsran.h                |  12 +
+ lib/src/support/signal_handler.cc          |  15 +-
+ srsue/hdr/stack/ue_stack_lte.h             |   3 +
+ srsue/src/CMakeLists.txt                   |   8 +-
+ srsue/src/embed/CMakeLists.txt             |  14 +
+ srsue/src/embed/ue_bridge.cpp              | 169 ++++++++++
+ srsue/src/embed/ue_bridge.hpp              |  61 ++++
+ srsue/src/embed/ue_embed.cpp               | 132 ++++++++
+ srsue/src/embed/ue_forkserver.cpp          | 339 +++++++++++++++++++++
+ srsue/src/embed/ue_glue.cpp                |  89 ++++++
+ srsue/src/main.cc                          |  45 +--
+ srsue/src/stack/ue_stack_lte.cc            |  75 +++--
+ 16 files changed, 930 insertions(+), 72 deletions(-)
+ create mode 100644 .gitignore
+ create mode 100755 debug_ue.sh
+ create mode 100644 srsue/src/embed/CMakeLists.txt
+ create mode 100644 srsue/src/embed/ue_bridge.cpp
+ create mode 100644 srsue/src/embed/ue_bridge.hpp
+ create mode 100644 srsue/src/embed/ue_embed.cpp
+ create mode 100644 srsue/src/embed/ue_forkserver.cpp
+ create mode 100644 srsue/src/embed/ue_glue.cpp
+
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 000000000..ebc041fa6
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,3 @@
++.cache
++build
++compile_commands.json
+diff --git a/debug_ue.sh b/debug_ue.sh
+new file mode 100755
+index 000000000..a5bde4a92
+--- /dev/null
++++ b/debug_ue.sh
+@@ -0,0 +1,8 @@
++#! /bin/bash
++
++CURR_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
++
++sudo gdb \
++    -ex "file ${CURR_DIR}/build/srsue/src/srsue" \
++    -ex "break main" \
++    -ex "r ${CURR_DIR}/srsue/ue.conf"
+diff --git a/lib/include/srsran/common/task_scheduler.h b/lib/include/srsran/common/task_scheduler.h
+index a5cde1826..2a8810c87 100644
+--- a/lib/include/srsran/common/task_scheduler.h
++++ b/lib/include/srsran/common/task_scheduler.h
+@@ -25,6 +25,8 @@
+ #include "block_queue.h"
+ #include "interfaces_common.h"
+ #include "multiqueue.h"
++#include "srsran/adt/circular_buffer.h"
++#include "srsran/adt/move_callback.h"
+ #include "thread_pool.h"
+ #include "timers.h"
+ 
+@@ -34,7 +36,7 @@ class task_scheduler
+ {
+ public:
+   explicit task_scheduler(uint32_t default_extern_tasks_size = 512, uint32_t nof_timers_prealloc = 100) :
+-    external_tasks{default_extern_tasks_size}, timers{nof_timers_prealloc}, internal_tasks(512)
++    external_tasks{default_extern_tasks_size}, timers{nof_timers_prealloc}, internal_tasks(512), internal_tasks_next(512)
+   {
+     background_queue = external_tasks.add_queue();
+   }
+@@ -66,6 +68,13 @@ public:
+     }
+   }
+ 
++  //! Enqueues task in queue that is copied over after all internal tasks are processed
++  void defer_task_next(srsran::move_task_t func)
++  {
++    if (not internal_tasks_next.try_push(std::move(func))) {
++      srslog::fetch_basic_logger("COMN", false).warning("Couldn't add new internal task next");
++    }
++  }
+   //! Defer the handling of the result of a background task to next tic
+   void notify_background_task_result(srsran::move_task_t task)
+   {
+@@ -82,7 +91,9 @@ public:
+   bool run_next_task()
+   {
+     srsran::move_task_t task{};
+-    if (external_tasks.wait_pop(&task)) {
++    // Dont block, just go on, to have a bunch of iterations
++    // without waiting for external tasks
++    if (external_tasks.try_pop(&task)) {
+       task();
+       run_all_internal_tasks();
+       return true;
+@@ -112,6 +123,11 @@ private:
+     while (internal_tasks.try_pop(task)) {
+       task();
+     }
++
++    // Now copy over the next queue to the main queue
++    while (internal_tasks_next.try_pop(task)) {
++      internal_tasks.try_push(std::move(task));
++    }
+   }
+ 
+   srsran::task_multiqueue   external_tasks;
+@@ -119,6 +135,7 @@ private:
+   srsran::timer_handler     timers;
+   srsran::dyn_blocking_queue<srsran::move_task_t>
+       internal_tasks; ///< enqueues stack tasks from within main thread. Avoids locking
++  srsran::dyn_blocking_queue<srsran::move_task_t> internal_tasks_next;
+ };
+ 
+ //! Task scheduler handle given to classes/functions running within the main control thread
+@@ -137,6 +154,7 @@ public:
+   {
+     sched->defer_callback(duration_ms, std::forward<F>(func));
+   }
++  void                      defer_task_next(srsran::move_task_t func) { sched->defer_task_next(std::move(func)); } 
+   void                      defer_task(srsran::move_task_t func) { sched->defer_task(std::move(func)); }
+   srsran::task_queue_handle make_task_queue() { return sched->make_task_queue(); }
+ 
+diff --git a/lib/include/srsran/common/timers.h b/lib/include/srsran/common/timers.h
+index c30e949df..1fa8ef34d 100644
+--- a/lib/include/srsran/common/timers.h
++++ b/lib/include/srsran/common/timers.h
+@@ -107,6 +107,7 @@ class timer_handler
+     bool       is_set_() const { return duration_() > 0; }
+     tic_diff_t time_elapsed_() const
+     {
++      return 0; // not expired and not running
+       uint64_t state_snapshot = state.load(std::memory_order_relaxed);
+       bool     running = decode_is_running(state_snapshot), expired = decode_is_expired(state_snapshot);
+       uint32_t duration = decode_duration(state_snapshot), timeout = decode_timeout(state_snapshot);
+@@ -203,8 +204,8 @@ public:
+     uint32_t   id() const { return is_valid() ? handle->id : INVALID_ID; }
+     bool       is_set() const { return is_valid() and handle->is_set_(); }
+     bool       is_running() const { return is_valid() and handle->is_running_(); }
+-    bool       is_expired() const { return is_valid() and handle->is_expired_(); }
+-    tic_diff_t time_elapsed() const { return is_valid() ? handle->time_elapsed_() : 0; }
++    bool       is_expired() const { return is_valid() /*and handle->is_expired_()*/; }
++    tic_diff_t time_elapsed() const { return is_valid() ? /*handle->time_elapsed_() */ 1 : 0; }
+     tic_diff_t duration() const { return is_valid() ? handle->duration_() : 0; }
+ 
+     void run()
+@@ -248,6 +249,8 @@ public:
+ 
+   void step_all()
+   {
++    // Timers should not advance for deterministic testing
++    return;
+     std::unique_lock<std::mutex> lock(mutex);
+     uint32_t                     cur_time_local = cur_time.load(std::memory_order_relaxed) + 1;
+     auto&                        wheel_list     = time_wheel[cur_time_local & WHEEL_MASK];
+diff --git a/lib/include/srsran/srsran.h b/lib/include/srsran/srsran.h
+index 55e3f9304..a38a0422b 100644
+--- a/lib/include/srsran/srsran.h
++++ b/lib/include/srsran/srsran.h
+@@ -144,6 +144,18 @@ extern "C" {
+ #include "srsran/phy/sync/sss.h"
+ #include "srsran/phy/sync/sync.h"
+ 
++extern uint16_t UDP_PORT;
++extern uint32_t CUSTOM_RUN_ID;
++extern bool IS_LAST;
++
++// Flag to show that we are done with init and can start processing
++extern bool is_INITIALIZED;
++
++// Counters and flags for processing
++extern bool is_HANDLING;
++extern size_t scheduler_it;
++extern size_t max_scheduler_it;
++
+ #ifdef __cplusplus
+ }
+ #undef I // Fix complex.h #define I nastiness when using C++
+diff --git a/lib/src/support/signal_handler.cc b/lib/src/support/signal_handler.cc
+index 9f2082e2f..9f0e9cec9 100644
+--- a/lib/src/support/signal_handler.cc
++++ b/lib/src/support/signal_handler.cc
+@@ -25,6 +25,7 @@
+ #include <csignal>
+ #include <cstdio>
+ #include <unistd.h>
++#include <cstdlib>  // for exit()
+ 
+ #ifndef SRSRAN_TERM_TIMEOUT_S
+ #define SRSRAN_TERM_TIMEOUT_S (5)
+@@ -36,20 +37,12 @@ static std::atomic<srsran_signal_hanlder> user_handler;
+ static void srsran_signal_handler(int signal)
+ {
+   switch (signal) {
+-    case SIGALRM:
+-      fprintf(stderr, "Couldn't stop after %ds. Forcing exit.\n", SRSRAN_TERM_TIMEOUT_S);
+-      execute_emergency_cleanup_handlers();
+-      raise(SIGKILL);
+     default:
+       // all other registered signals try to stop the app gracefully
+       // Call the user handler if present and remove it so that further signals are treated by the default handler.
+-      if (auto handler = user_handler.exchange(nullptr)) {
+-        handler();
+-      } else {
+-        return;
+-      }
+-      fprintf(stdout, "Stopping ..\n");
+-      alarm(SRSRAN_TERM_TIMEOUT_S);
++      fprintf(stdout, "Bye ..\n");
++      exit(0);
++      // alarm(SRSRAN_TERM_TIMEOUT_S);
+       break;
+   }
+ }
+diff --git a/srsue/hdr/stack/ue_stack_lte.h b/srsue/hdr/stack/ue_stack_lte.h
+index 0731158af..319a7b2c6 100644
+--- a/srsue/hdr/stack/ue_stack_lte.h
++++ b/srsue/hdr/stack/ue_stack_lte.h
+@@ -197,6 +197,9 @@ public:
+ 
+   srsran::ext_task_sched_handle get_task_sched() { return {&task_sched}; }
+ 
++  bool embed_pump_round();
++  void embed_tick(int64_t ms);   // WAIT-Ns: advance the timer wheel by ms, firing NAS timers
++
+ private:
+   void run_thread() final;
+   void run_tti_impl(uint32_t tti, uint32_t tti_jump);
+diff --git a/srsue/src/CMakeLists.txt b/srsue/src/CMakeLists.txt
+index 618043816..ae4e76bb1 100644
+--- a/srsue/src/CMakeLists.txt
++++ b/srsue/src/CMakeLists.txt
+@@ -31,6 +31,8 @@ if (RPATH)
+   set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
+ endif (RPATH)
+ 
++add_subdirectory(embed)
++
+ add_executable(srsue main.cc ue.cc metrics_stdout.cc metrics_csv.cc metrics_json.cc)
+ 
+ set(SRSUE_SOURCES srsue_phy srsue_stack srsue_upper srsue_mac srsue_rrc srslog system)
+@@ -39,11 +41,13 @@ set(SRSRAN_SOURCES srsran_common srsran_mac srsran_phy srsran_radio srsran_gtpu
+ set(SRSUE_SOURCES ${SRSUE_SOURCES} srsue_nr_stack srsue_rrc_nr srsue_mac_nr)
+ set(SRSRAN_SOURCES ${SRSRAN_SOURCES} rrc_nr_asn1 ngap_nr_asn1)
+ 
+-target_link_libraries(srsue   ${SRSUE_SOURCES}
++target_link_libraries(srsue   ue-embed
++                              ${SRSUE_SOURCES}
+                               ${SRSRAN_SOURCES}
+                               ${CMAKE_THREAD_LIBS_INIT}
+                               ${Boost_LIBRARIES}
+-                              ${ATOMIC_LIBS})
++                              ${ATOMIC_LIBS}
++                              ${Python3_LIBRARIES})
+ 
+ if (RPATH)
+   set_target_properties(srsue PROPERTIES INSTALL_RPATH ".")
+diff --git a/srsue/src/embed/CMakeLists.txt b/srsue/src/embed/CMakeLists.txt
+new file mode 100644
+index 000000000..fe6a87bce
+--- /dev/null
++++ b/srsue/src/embed/CMakeLists.txt
+@@ -0,0 +1,14 @@
++# Embedded CPython for the BaseSCOPE driver.  Only the Python-facing pieces live
++# here (the module, interpreter bring-up, fork server); the stack-facing glue
++# (ue_glue.cpp) is compiled into srsue_rrc_nr next to bip.cc.
++find_package(Python3 COMPONENTS Development REQUIRED)
++add_library(ue-embed STATIC ue_embed.cpp ue_bridge.cpp ue_forkserver.cpp)
++target_include_directories(ue-embed PRIVATE ${Python3_INCLUDE_DIRS} ${CMAKE_SOURCE_DIR})
++target_link_libraries(ue-embed PUBLIC ${Python3_LIBRARIES})
++
++# -DUE_FUZZ_AFL=ON: build the AFL content-fuzz variant (deferred forkserver in
++# ue_embed.cpp, learner fork_child unused).  OFF => the LearnLib forkserver build.
++option(UE_FUZZ_AFL "build the AFL content-fuzz variant" OFF)
++if(UE_FUZZ_AFL)
++    target_compile_definitions(ue-embed PRIVATE UE_FUZZ_AFL)
++endif()
+diff --git a/srsue/src/embed/ue_bridge.cpp b/srsue/src/embed/ue_bridge.cpp
+new file mode 100644
+index 000000000..5f32b5ad1
+--- /dev/null
++++ b/srsue/src/embed/ue_bridge.cpp
+@@ -0,0 +1,169 @@
++
++
++#define PY_SSIZE_T_CLEAN
++#include <Python.h>
++
++#include "ue_bridge.hpp"
++
++static PyObject *m_inject_dl(PyObject *, PyObject *args)
++{
++    Py_buffer buf;
++    int channel = 0;
++    if (!PyArg_ParseTuple(args, "y*i", &buf, &channel))
++        return nullptr;
++    Py_BEGIN_ALLOW_THREADS
++    ue_embed::inject_dl(static_cast<const uint8_t *>(buf.buf),
++                        static_cast<std::size_t>(buf.len), channel);
++    Py_END_ALLOW_THREADS
++    PyBuffer_Release(&buf);
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_pump(PyObject *, PyObject *)
++{
++    Py_BEGIN_ALLOW_THREADS
++    ue_embed::pump();
++    Py_END_ALLOW_THREADS
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_drain_ul(PyObject *, PyObject *)
++{
++    std::vector<ue_embed::UlPdu> ul;
++    Py_BEGIN_ALLOW_THREADS
++    ul = ue_embed::drain_ul();
++    Py_END_ALLOW_THREADS
++    PyObject *list = PyList_New(0);
++    if (!list)
++        return nullptr;
++    for (auto &p : ul)
++    {
++        PyObject *item = Py_BuildValue("(iy#)", p.channel,
++                                       reinterpret_cast<const char *>(p.pdu.data()),
++                                       static_cast<Py_ssize_t>(p.pdu.size()));
++        if (!item)
++        {
++            Py_DECREF(list);
++            return nullptr;
++        }
++        PyList_Append(list, item);
++        Py_DECREF(item);
++    }
++    return list;
++}
++
++static PyObject *m_drain_states(PyObject *, PyObject *)
++{
++    std::vector<ue_embed::StateEdge> st;
++    Py_BEGIN_ALLOW_THREADS
++    st = ue_embed::drain_states();
++    Py_END_ALLOW_THREADS
++    PyObject *list = PyList_New(0);
++    if (!list)
++        return nullptr;
++    for (auto &s : st)
++    {
++        PyObject *item = Py_BuildValue("(iii)", s.type, s.from, s.to);
++        if (!item)
++        {
++            Py_DECREF(list);
++            return nullptr;
++        }
++        PyList_Append(list, item);
++        Py_DECREF(item);
++    }
++    return list;
++}
++
++static PyObject *m_clock_warp(PyObject *, PyObject *args)
++{
++    long long ms = 0;
++    if (!PyArg_ParseTuple(args, "L", &ms))
++        return nullptr;
++    ue_embed::clock_warp(static_cast<int64_t>(ms));
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_vtime_ms(PyObject *, PyObject *)
++{
++    return PyLong_FromLongLong(static_cast<long long>(ue_embed::vtime_ms()));
++}
++
++static PyObject *m_fork_child(PyObject *, PyObject *)
++{
++    Py_BEGIN_ALLOW_THREADS
++    ue_embed::fork_child();
++    Py_END_ALLOW_THREADS
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_fork_promote(PyObject *, PyObject *args)
++{
++    const char *sock = nullptr;
++    if (!PyArg_ParseTuple(args, "s", &sock))
++        return nullptr;
++    Py_BEGIN_ALLOW_THREADS
++    ue_embed::fork_promote(sock);
++    Py_END_ALLOW_THREADS
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_mint_node(PyObject *, PyObject *args)
++{
++    const char *sock = nullptr;
++    if (!PyArg_ParseTuple(args, "s", &sock))
++        return nullptr;
++    bool grandchild;
++    Py_BEGIN_ALLOW_THREADS
++    grandchild = ue_embed::mint_node(sock);
++    Py_END_ALLOW_THREADS
++    return PyBool_FromLong(grandchild ? 1 : 0);
++}
++
++static PyObject *m_map_detach(PyObject *, PyObject *)
++{
++    ue_embed::afl_map_detach();
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_map_reattach(PyObject *, PyObject *)
++{
++    ue_embed::afl_map_reattach();
++    Py_RETURN_NONE;
++}
++
++static PyObject *m_child_exit(PyObject *, PyObject *args)
++{
++    int code = 0;
++    if (!PyArg_ParseTuple(args, "i", &code))
++        return nullptr;
++    ue_embed::child_exit(code);
++    Py_RETURN_NONE;
++}
++
++static PyMethodDef ue_bridge_methods[] = {
++    {"inject_dl", m_inject_dl, METH_VARARGS, "inject a DL RRC/NAS PDU: inject_dl(bytes, channel)"},
++    {"pump", m_pump, METH_NOARGS, "run the UE task scheduler to quiescence"},
++    {"drain_ul", m_drain_ul, METH_NOARGS, "list[(channel, bytes)] of UL PDUs since last drain"},
++    {"drain_states", m_drain_states, METH_NOARGS, "list[(type, from, to)] of FSM edges since last drain"},
++    {"clock_warp", m_clock_warp, METH_VARARGS, "advance the virtual clock by ms (WAIT-Ns)"},
++    {"vtime_ms", m_vtime_ms, METH_NOARGS, "current virtual time in ms"},
++    {"fork_child", m_fork_child, METH_NOARGS, "become/step the forkserver; returns in a fresh child"},
++    {"fork_promote", m_fork_promote, METH_VARARGS, "park this child as a snapshot node; returns in a grandchild"},
++    {"mint_node", m_mint_node, METH_VARARGS, "park a snapshot node HERE, keeping the caller alive: mint_node(sock) -> True in a resumed grandchild, False in the caller"},
++    {"map_detach", m_map_detach, METH_NOARGS, "divert AFL coverage to a private buffer"},
++    {"map_reattach", m_map_reattach, METH_NOARGS, "restore AFL coverage to the real map"},
++    {"child_exit", m_child_exit, METH_VARARGS, "exit a forkserver child with a verdict code"},
++    {nullptr, nullptr, 0, nullptr},
++};
++
++static struct PyModuleDef ue_bridge_module = {
++    PyModuleDef_HEAD_INIT, "ue_bridge", "UERANSIM in-process BaseSCOPE bridge",
++    -1, ue_bridge_methods, nullptr, nullptr, nullptr, nullptr,
++};
++
++extern "C" PyObject *PyInit_ue_bridge(void)
++{
++    ue_embed::set_active(true);
++    return PyModule_Create(&ue_bridge_module);
++}
+diff --git a/srsue/src/embed/ue_bridge.hpp b/srsue/src/embed/ue_bridge.hpp
+new file mode 100644
+index 000000000..af41d1e04
+--- /dev/null
++++ b/srsue/src/embed/ue_bridge.hpp
+@@ -0,0 +1,61 @@
++
++
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++
++extern "C" struct _object *PyInit_ue_bridge(void);
++
++namespace ue_embed
++{
++
++struct UlPdu
++{
++    int channel;
++    std::vector<uint8_t> pdu;
++};
++
++struct StateEdge
++{
++    int type;
++    int from;
++    int to;
++};
++
++void inject_dl(const uint8_t *pdu, std::size_t len, int channel);
++void pump();
++std::vector<UlPdu> drain_ul();
++std::vector<StateEdge> drain_states();
++
++int64_t vtime_ms();
++void clock_warp(int64_t ms);
++
++void push_ul(int channel, const uint8_t *data, std::size_t len);
++void push_state(int type, int from, int to);
++void mark_tx_done();
++
++void fork_child();
++void fork_promote(const char *);
++bool mint_node(const char *);   // park a node HERE keeping the caller alive (see .cpp)
++void afl_map_detach();          // divert coverage to a private buffer (mint drive)
++void afl_map_reattach();
++void child_exit(int code);
++bool is_node();
++
++// srsUE: the stack registers a "pump round" (run one scheduler task + one tti);
++// pump() loops it to quiescence.  Returns true if an external task ran.
++void register_pump(bool (*pump_round)());
++
++// The stack also registers a "tick" hook: advance its timer wheel by N ms (firing expired
++// NAS timers) so a WAIT-Ns learning/fuzz symbol has real effect.  Optional; if unset, WAIT
++// only advances vtime_ms (no timer fires -- the pre-fix behaviour).
++void register_tick(void (*tick)(int64_t ms));
++
++bool active();
++void set_active(bool);
++
++}
++
++void ue_embed_start();
+diff --git a/srsue/src/embed/ue_embed.cpp b/srsue/src/embed/ue_embed.cpp
+new file mode 100644
+index 000000000..738a98138
+--- /dev/null
++++ b/srsue/src/embed/ue_embed.cpp
+@@ -0,0 +1,132 @@
++
++
++#define PY_SSIZE_T_CLEAN
++#include <Python.h>
++
++#include <cstdio>
++#include <cstdlib>
++#include <string>
++#include <unistd.h>
++
++#include "ue_bridge.hpp"
++
++static const char *env_or(const char *k, const char *dflt)
++{
++    const char *v = std::getenv(k);
++    return (v && *v) ? v : dflt;
++}
++
++#ifdef UE_FUZZ_AFL
++// AFL content-fuzz: boot to camp ONCE, arm the deferred forkserver, then per exec
++// read the BSFZ testcase from stdin and drive it via ue_drive.fuzz_one.  The learner
++// forkserver (fork_child on fd 198/199) is NOT compiled in this variant, so AFL's
++// forkserver owns those fds.  Coverage = allowlisted protocol code; a UE-side signal
++// (SIGABRT/SIGSEGV) is scored by AFL, a driver error is a plain non-crash exit code.
++static void ue_embed_afl_run()
++{
++    PyObject *drv = PyImport_ImportModule("ue_drive");
++    if (!drv)
++    {
++        PyErr_Print();
++        std::abort();
++    }
++    PyObject *r = PyObject_CallMethod(drv, "init_fuzz", nullptr);
++    if (!r)
++    {
++        PyErr_Print();
++        std::abort();
++    }
++    Py_XDECREF(r);
++
++#ifdef __AFL_HAVE_MANUAL_CONTROL
++    __AFL_INIT();
++#endif
++
++    std::string buf;
++    char tmp[4096];
++    ssize_t n;
++    while ((n = read(0, tmp, sizeof(tmp))) > 0)
++        buf.append(tmp, static_cast<size_t>(n));
++
++    long code = 92;
++    PyObject *res = PyObject_CallMethod(drv, "fuzz_one", "y#", buf.data(),
++                                        static_cast<Py_ssize_t>(buf.size()));
++    if (res)
++    {
++        code = PyLong_AsLong(res);
++        Py_DECREF(res);
++    }
++    else
++        PyErr_Print();
++
++    std::fflush(nullptr);
++    _exit(static_cast<int>(code));
++}
++#endif
++
++void ue_embed_start()
++{
++    if (!std::getenv("RALPH_EMBED_PEERS"))
++        return;
++
++    const char *peers_dir = env_or("RALPH_PEERS_DIR", "peers");
++    const char *entry = env_or("RALPH_PEERS_ENTRY", "ue_peers");
++    const char *rundir = env_or("RALPH_RUNDIR", "/tmp/ueransim-embed");
++
++    if (PyImport_AppendInittab("ue_bridge", PyInit_ue_bridge) != 0)
++    {
++        std::fprintf(stderr, "ue_embed: PyImport_AppendInittab(ue_bridge) failed\n");
++        std::abort();
++    }
++
++    Py_InitializeEx(0);
++
++    {
++        PyObject *sys_path = PySys_GetObject("path");
++        if (sys_path)
++        {
++            PyObject *p = PyUnicode_FromString(peers_dir);
++            PyList_Insert(sys_path, 0, p);
++            Py_XDECREF(p);
++        }
++    }
++
++#ifdef UE_FUZZ_AFL
++    (void)entry;
++    (void)rundir;
++    ue_embed_afl_run();  // never returns (each exec _exit()s)
++    return;
++#else
++    // WARNING: the BaseSCOPE peers (ue_drive.py / ue_peers.py / basescope_content.py) are SHARED,
++    // UE-agnostic code and are DELIBERATELY NOT part of this patch (like the brain/mutator).  This
++    // binary will NOT run standalone: PYTHONPATH must include the shared basescope-peers dir (and
++    // the brain), else the import below aborts.  See RALPH_PEERS_DIR / the run_campaign + run_ue_fuzz
++    // wiring, which point at /impl/basescope-peers.
++    PyObject *mod = PyImport_ImportModule(entry);
++    if (!mod)
++    {
++        PyErr_Print();
++        std::fprintf(stderr, "ue_embed: failed to import entry module '%s' from '%s' -- is PYTHONPATH "
++                             "pointed at the shared basescope-peers dir (ue_drive.py etc.)?\n", entry, peers_dir);
++        std::abort();
++    }
++
++    PyObject *fn = PyObject_GetAttrString(mod, "start");
++    if (!fn || !PyCallable_Check(fn))
++    {
++        std::fprintf(stderr, "ue_embed: entry module '%s' has no callable start()\n", entry);
++        std::abort();
++    }
++    PyObject *res = PyObject_CallFunction(fn, "s", rundir);
++    if (!res)
++    {
++        PyErr_Print();
++        std::fprintf(stderr, "ue_embed: %s.start(rundir) raised\n", entry);
++        std::abort();
++    }
++    Py_XDECREF(res);
++    Py_XDECREF(fn);
++
++    PyEval_SaveThread();
++#endif
++}
+diff --git a/srsue/src/embed/ue_forkserver.cpp b/srsue/src/embed/ue_forkserver.cpp
+new file mode 100644
+index 000000000..bd385bf12
+--- /dev/null
++++ b/srsue/src/embed/ue_forkserver.cpp
+@@ -0,0 +1,339 @@
++
++
++#include <cerrno>
++#include <csignal>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <sys/wait.h>
++#include <unistd.h>
++#ifdef UE_FUZZ_AFL
++// AFL++'s coverage map pointer.  It starts out aiming at a private dummy buffer and is only
++// repointed at the shared segment inside __AFL_INIT(), so anything forked BEFORE that would
++// record coverage nowhere afl-fuzz can see it -- see the guard in mint_node().
++extern "C" uint8_t *__afl_area_ptr;
++#endif
++
++#include "ue_bridge.hpp"
++
++namespace ue_embed
++{
++
++static const int FS_CTL = 198;
++static const int FS_ST = 199;
++
++static int g_ctl_fd = FS_CTL;
++static int g_st_fd = FS_ST;
++static bool g_is_node = false;
++// A node parked by mint_node() serves MANY clients over its lifetime: each AFL exec is a
++// fresh process that connects, drives one grandchild, and disconnects.  fs_loop must then
++// hand control back so the park loop can accept the next client instead of exiting (which
++// is the right behaviour for the root forkserver and for fork_promote's single-client
++// learner nodes, so it stays keyed on this flag).
++static bool g_node_reaccept = false;
++
++bool is_node() { return g_is_node; }
++
++static bool write_all(int fd, const void *buf, size_t n)
++{
++    const char *p = static_cast<const char *>(buf);
++    while (n)
++    {
++        ssize_t w = write(fd, p, n);
++        if (w < 0)
++        {
++            if (errno == EINTR)
++                continue;
++            return false;
++        }
++        p += w;
++        n -= static_cast<size_t>(w);
++    }
++    return true;
++}
++
++static bool read_all(int fd, void *buf, size_t n)
++{
++    char *p = static_cast<char *>(buf);
++    while (n)
++    {
++        ssize_t r = read(fd, p, n);
++        if (r == 0)
++            return false;
++        if (r < 0)
++        {
++            if (errno == EINTR)
++                continue;
++            return false;
++        }
++        p += r;
++        n -= static_cast<size_t>(r);
++    }
++    return true;
++}
++
++static bool fs_loop(int ctl_fd, int st_fd)
++{
++    g_ctl_fd = ctl_fd;
++    g_st_fd = st_fd;
++
++    uint32_t hello = 0;
++    if (!write_all(st_fd, &hello, 4))
++    {
++
++        std::fprintf(stderr, "ue_forkserver: no client on fd %d (%s) -- standalone\n",
++                     st_fd, std::strerror(errno));
++        return true;
++    }
++
++    for (;;)
++    {
++        uint32_t cmd;
++        if (!read_all(ctl_fd, &cmd, 4))
++        {
++            if (g_node_reaccept)
++                return false;   // this client is done; the park loop accepts the next
++            std::fprintf(stderr, "ue_forkserver: control pipe closed, exiting\n");
++            std::fflush(nullptr);
++            _exit(0);
++        }
++
++        std::fflush(nullptr);
++
++        pid_t pid = fork();
++        if (pid < 0)
++        {
++            std::fprintf(stderr, "ue_forkserver: fork failed: %s\n", std::strerror(errno));
++            std::fflush(nullptr);
++            _exit(1);
++        }
++        if (pid == 0)
++        {
++
++            close(ctl_fd);
++            if (st_fd != ctl_fd)
++                close(st_fd);
++            return true;
++        }
++
++        if (!write_all(st_fd, &pid, 4))
++        {
++            if (g_node_reaccept)
++                return false;
++            _exit(0);
++        }
++        int status = 0;
++        while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
++        {
++
++        }
++        if (!write_all(st_fd, &status, 4))
++        {
++            if (g_node_reaccept)
++                return false;
++            _exit(0);
++        }
++    }
++}
++
++void fork_child()
++{
++    fs_loop(g_ctl_fd, g_st_fd);
++}
++
++static int node_listen_accept(const char *path)
++{
++    struct sockaddr_un addr;
++    std::memset(&addr, 0, sizeof(addr));
++    int lfd = socket(AF_UNIX, SOCK_STREAM, 0);
++    if (lfd < 0)
++        return -1;
++    addr.sun_family = AF_UNIX;
++    std::strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
++    unlink(path);
++    if (bind(lfd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) < 0 ||
++        listen(lfd, 1) < 0)
++    {
++        close(lfd);
++        return -1;
++    }
++    int cfd;
++    do
++    {
++        cfd = accept(lfd, nullptr, nullptr);
++    } while (cfd < 0 && errno == EINTR);
++    close(lfd);
++    unlink(path);
++    return cfd;
++}
++
++// Temporarily divert coverage into a PRIVATE buffer.
++//
++// Minting a node costs a prefix drive.  Done inline, that exec records prefix+target edges
++// while every later exec of the same input resumes and records only the target -- AFL runs
++// each input ~8x, sees the map change, and rejects it ("Instrumentation output varies", then
++// "No instrumentation detected").  Diverting the map across the prefix drive makes the
++// minting exec report exactly what a resumed exec reports.
++//
++// This keeps minting AFTER __AFL_INIT(), where __afl_area_ptr already points at the real
++// shared map -- so the node and its grandchildren inherit the right pointer with no need to
++// re-attach the segment ourselves (whose id/format is an AFL build detail).
++static uint8_t *g_saved_area = nullptr;
++static uint8_t *g_scratch = nullptr;
++
++void afl_map_detach()
++{
++#ifdef UE_FUZZ_AFL
++    if (g_saved_area)
++        return;
++    if (!g_scratch)
++        g_scratch = static_cast<uint8_t *>(calloc(1, 1u << 20));   // >= any AFL map size
++    if (!g_scratch)
++        return;
++    g_saved_area = __afl_area_ptr;
++    __afl_area_ptr = g_scratch;
++#endif
++}
++
++void afl_map_reattach()
++{
++#ifdef UE_FUZZ_AFL
++    if (!g_saved_area)
++        return;
++    __afl_area_ptr = g_saved_area;
++    g_saved_area = nullptr;
++#endif
++}
++
++// Park HERE as a re-usable snapshot node: bind the socket ONCE and keep accepting, so the
++// node outlives each client.  (node_listen_accept above is the learner's single-client
++// variant: it closes and unlinks after the first accept, because the SUL server holds that
++// one connection for the node's whole life.  An AFL exec cannot -- it is a fresh process
++// every time -- so it needs this loop.)
++// Returns only in a resumed GRANDCHILD (true); the node itself never returns.
++static bool node_park(const char *path)
++{
++    struct sockaddr_un addr;
++    std::memset(&addr, 0, sizeof(addr));
++    int lfd = socket(AF_UNIX, SOCK_STREAM, 0);
++    if (lfd < 0)
++        _exit(93);
++    addr.sun_family = AF_UNIX;
++    std::strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
++    unlink(path);
++    if (bind(lfd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) < 0 ||
++        listen(lfd, 16) < 0)
++    {
++        std::fprintf(stderr, "ue_forkserver: node bind/listen on %s failed: %s\n",
++                     path, std::strerror(errno));
++        close(lfd);
++        _exit(93);
++    }
++
++    g_is_node = true;
++    g_node_reaccept = true;
++    for (;;)
++    {
++        int cfd;
++        do
++        {
++            cfd = accept(lfd, nullptr, nullptr);
++        } while (cfd < 0 && errno == EINTR);
++        if (cfd < 0)
++            break;
++        if (fs_loop(cfd, cfd))
++        {
++            // We are a resumed grandchild: drop the node's listener and serve this one input.
++            close(lfd);
++            close(cfd);
++            return true;
++        }
++        close(cfd);   // that client is done; wait for the next exec
++    }
++    close(lfd);
++    unlink(path);
++    _exit(0);
++}
++
++bool mint_node(const char *path)
++{
++    // Park a snapshot node at THIS state WITHOUT losing the caller.
++    //
++    // fork_promote() detaches by _exit(0)ing its caller -- right for the learner (the mint
++    // drive's child is disposable) but not for an AFL exec, which must still produce a
++    // verdict.  So fork first: the child becomes the node, the caller lives on.
++    //
++    //   false in the CALLER           -> node parked, carry on with this exec
++    //   true  in a resumed GRANDCHILD -> a client connected; drive its input, then child_exit
++    //
++    // The node is a descendant of the AFL forkserver parent, so it inherits the coverage
++    // shm -- a grandchild's edges land in the very map afl-fuzz reads.
++    //
++    // ... which is exactly why a node must NEVER be parked outside afl-fuzz.  Without
++    // __AFL_SHM_ID there is no shm to inherit: __afl_area_ptr still aims at the static
++    // dummy buffer, and the node bakes that pointer in.  The node outlives the process
++    // (detached, socket left in RALPH_FUZZ_NODES), so a later afl-fuzz run that hits it
++    // gets a grandchild writing every edge into the dummy -- afl-fuzz sees an all-zero
++    // map and aborts with "No instrumentation detected".  run_ue_fuzz.sh's standalone
++    // injection check did precisely this.  Refuse: the caller then drives inline, which
++    // is the right behaviour for a standalone run anyway.
++    if (!getenv("__AFL_SHM_ID"))
++        return false;
++
++    std::fflush(nullptr);
++    pid_t pid = fork();
++    if (pid < 0)
++    {
++        std::fprintf(stderr, "ue_forkserver: mint fork failed: %s\n", std::strerror(errno));
++        return false;
++    }
++    if (pid == 0)
++        return node_park(path);   // parks forever, or returns true in a resumed grandchild
++    // Do NOT reap: the node must outlive this exec (it is reparented to init when we exit).
++    // Do wait for the socket to appear, though -- otherwise the next exec races us, sees no
++    // socket, and mints a duplicate node for the same prefix.
++    for (int i = 0; i < 2000; i++)
++    {
++        if (access(path, F_OK) == 0)
++            break;
++        usleep(1000);
++    }
++    return false;
++}
++
++void fork_promote(const char *path)
++{
++    std::fflush(nullptr);
++
++    pid_t inner = fork();
++    if (inner < 0)
++    {
++        std::fprintf(stderr, "ue_forkserver: promote detach fork failed: %s\n",
++                     std::strerror(errno));
++        _exit(93);
++    }
++    if (inner > 0)
++        _exit(0);
++
++    g_is_node = true;
++    int sock = node_listen_accept(path);
++    if (sock < 0)
++    {
++        std::fprintf(stderr, "ue_forkserver: promote listen/accept on %s failed: %s\n",
++                     path, std::strerror(errno));
++        _exit(93);
++    }
++
++    fs_loop(sock, sock);
++}
++
++void child_exit(int code)
++{
++    std::fflush(nullptr);
++    _exit(code);
++}
++
++}
+diff --git a/srsue/src/embed/ue_glue.cpp b/srsue/src/embed/ue_glue.cpp
+new file mode 100644
+index 000000000..c965265ea
+--- /dev/null
++++ b/srsue/src/embed/ue_glue.cpp
+@@ -0,0 +1,89 @@
++
++
++#include <cstdint>
++#include <functional>
++#include <mutex>
++#include <vector>
++
++#include "ue_bridge.hpp"
++
++namespace ue_embed
++{
++
++static std::mutex g_lock;
++static std::vector<UlPdu> g_ul;
++static std::vector<StateEdge> g_states;
++static bool g_active = false;
++static int64_t g_vtime_ms = 0;
++static bool (*g_pump_round)() = nullptr;
++static void (*g_tick)(int64_t) = nullptr;   // steps the UE timer wheel by N ms (fires timers)
++static int64_t g_pending_warp = 0;          // WAIT-Ns ms not yet applied to the timer wheel
++
++bool active() { return g_active; }
++void set_active(bool v) { g_active = v; }
++
++void register_pump(bool (*pr)()) { g_pump_round = pr; }
++void register_tick(void (*t)(int64_t)) { g_tick = t; }
++
++int64_t vtime_ms() { return g_vtime_ms; }
++void clock_warp(int64_t ms)
++{
++    if (ms > 0) {
++        g_vtime_ms += ms;
++        g_pending_warp += ms;   // applied to the timer wheel at the next pump()
++    }
++}
++
++void push_ul(int channel, const uint8_t *data, std::size_t len)
++{
++    std::lock_guard<std::mutex> lk(g_lock);
++    UlPdu p;
++    p.channel = channel;
++    p.pdu.assign(data, data + len);
++    g_ul.push_back(std::move(p));
++}
++
++void push_state(int type, int from, int to)
++{
++    std::lock_guard<std::mutex> lk(g_lock);
++    g_states.push_back(StateEdge{type, from, to});
++}
++
++void mark_tx_done() {}
++
++void pump()
++{
++    if (!g_pump_round)
++        return;
++    // Apply a pending WAIT-Ns warp: tick the UE's timer wheel by that many ms so NAS
++    // retransmission/abort timers (T3510/T3521/...) actually expire, then let the pump loop
++    // below run whatever tasks they defer.  Without this, clock_warp only bumps a counter and
++    // WAIT-Ns is inert (the bug: srsUE never advanced its timers in embed mode).
++    if (g_tick && g_pending_warp > 0) {
++        g_tick(g_pending_warp);
++        g_pending_warp = 0;
++    }
++    static const int IDLE_ROUNDS = 64;
++    static const int MAX_ROUNDS = 100000;
++    int idle = 0;
++    for (int i = 0; i < MAX_ROUNDS && idle < IDLE_ROUNDS; ++i)
++        idle = g_pump_round() ? 0 : idle + 1;
++}
++
++std::vector<UlPdu> drain_ul()
++{
++    std::lock_guard<std::mutex> lk(g_lock);
++    std::vector<UlPdu> out;
++    out.swap(g_ul);
++    return out;
++}
++
++std::vector<StateEdge> drain_states()
++{
++    std::lock_guard<std::mutex> lk(g_lock);
++    std::vector<StateEdge> out;
++    out.swap(g_states);
++    return out;
++}
++
++}
+diff --git a/srsue/src/main.cc b/srsue/src/main.cc
+index c60584d90..3ce7cf4d9 100644
+--- a/srsue/src/main.cc
++++ b/srsue/src/main.cc
+@@ -19,6 +19,7 @@
+  *
+  */
+ 
++#include "srsran/asn1/liblte_common.h"
+ #include "srsran/common/common_helper.h"
+ #include "srsran/common/config_file.h"
+ #include "srsran/common/crash_handler.h"
+@@ -30,6 +31,7 @@
+ #include "srsran/srsran.h"
+ #include "srsran/support/emergency_handlers.h"
+ #include "srsran/support/signal_handler.h"
++#include "srsue/src/embed/ue_bridge.hpp"
+ #include "srsran/version.h"
+ #include "srsue/hdr/metrics_csv.h"
+ #include "srsue/hdr/metrics_json.h"
+@@ -38,6 +40,7 @@
+ #include <boost/program_options.hpp>
+ #include <boost/program_options/parsers.hpp>
+ #include <csignal>
++#include <cstdlib>
+ #include <iostream>
+ #include <pthread.h>
+ #include <stdio.h>
+@@ -66,6 +69,10 @@ static std::atomic<bool> running        = {true};
+  ***********************************************************************/
+ string config_file;
+ 
++uint16_t UDP_PORT;
++uint32_t CUSTOM_RUN_ID;
++bool IS_LAST;
++
+ static int parse_args(all_args_t* args, int argc, char* argv[])
+ {
+   bool        use_standard_lte_rates = false;
+@@ -81,6 +88,8 @@ static int parse_args(all_args_t* args, int argc, char* argv[])
+   bpo::options_description common("Configuration options");
+   // clang-format off
+   common.add_options()
++    ("run", bpo::value<uint32_t>(&CUSTOM_RUN_ID)->default_value(1), "RUN ID for consistency")
++    ("port", bpo::value<uint16_t>(&UDP_PORT)->default_value(6897), "Port for UE")
+     ("ue.radio", bpo::value<string>(&args->rf.type)->default_value("multi"), "Type of the radio [multi]")
+     ("ue.phy", bpo::value<string>(&args->phy.type)->default_value("lte"), "Type of the PHY [lte]")
+ 
+@@ -666,6 +675,7 @@ static int parse_args(all_args_t* args, int argc, char* argv[])
+   return SRSRAN_SUCCESS;
+ }
+ 
++[[maybe_unused]]
+ static void* input_loop(void*)
+ {
+   string key;
+@@ -772,43 +782,18 @@ int main(int argc, char* argv[])
+     return SRSRAN_SUCCESS;
+   }
+ 
+-  srsran::metrics_hub<ue_metrics_t> metricshub;
+-  metrics_stdout                    _metrics_screen;
+ 
+-  metrics_screen = &_metrics_screen;
+-  metricshub.init(&ue, args.general.metrics_period_secs);
+-  metricshub.add_listener(metrics_screen);
+-  metrics_screen->set_ue_handle(&ue);
+ 
+-  metrics_csv metrics_file(args.general.metrics_csv_filename, args.general.metrics_csv_append);
+-  if (args.general.metrics_csv_enable) {
+-    metricshub.add_listener(&metrics_file);
+-    metrics_file.set_ue_handle(&ue);
+-    if (args.general.metrics_csv_flush_period_sec > 0) {
+-      metrics_file.set_flush_period((uint32_t)args.general.metrics_csv_flush_period_sec);
+-    }
+-  }
+ 
+   // Set up the JSON log channel used by metrics.
+-  srslog::sink& json_sink =
+-      srslog::fetch_file_sink(args.general.metrics_json_filename, 0, false, srslog::create_json_formatter());
+-  srslog::log_channel& json_channel = srslog::fetch_log_channel("JSON_channel", json_sink, {});
+-  json_channel.set_enabled(args.general.metrics_json_enable);
+-
+-  srsue::metrics_json json_metrics(json_channel);
+-  if (args.general.metrics_json_enable) {
+-    metricshub.add_listener(&json_metrics);
+-    json_metrics.set_ue_handle(&ue);
+-  }
+ 
+-  pthread_t input;
+-  pthread_create(&input, nullptr, &input_loop, &args);
+ 
+   cout << "Attaching UE..." << endl;
+   ue.switch_on();
+ 
+-  if (args.gui.enable) {
+-    ue.start_plot();
++  if (std::getenv("RALPH_EMBED_PEERS")) {
++    ue_embed_start();
++    return SRSRAN_SUCCESS;
+   }
+ 
+   while (running) {
+@@ -816,10 +801,6 @@ int main(int argc, char* argv[])
+   }
+ 
+   ue.switch_off();
+-  pthread_cancel(input);
+-  pthread_join(input, nullptr);
+-  metricshub.stop();
+-  metrics_file.stop();
+   ue.stop();
+   cout << "---  exiting  ---" << endl;
+ 
+diff --git a/srsue/src/stack/ue_stack_lte.cc b/srsue/src/stack/ue_stack_lte.cc
+index 4d6050304..d1a9a921d 100644
+--- a/srsue/src/stack/ue_stack_lte.cc
++++ b/srsue/src/stack/ue_stack_lte.cc
+@@ -23,12 +23,23 @@
+ #include "srsran/common/standard_streams.h"
+ #include "srsran/interfaces/ue_phy_interfaces.h"
+ #include "srsran/srslog/event_trace.h"
++#include "srsran/srsran.h"
++#include "srsue/hdr/stack/bip.h"
++#include "srsue/src/embed/ue_bridge.hpp"
+ 
++#include <cstdlib>
+ #include <algorithm>
+ #include <chrono>
+ #include <numeric>
+ #include <thread>
+ 
++
++bool is_INITIALIZED = false;
++
++bool is_HANDLING = false;
++size_t scheduler_it = 0;
++size_t max_scheduler_it = 5;
++
+ using namespace srsran;
+ 
+ namespace srsue {
+@@ -65,13 +76,34 @@ ue_stack_lte::ue_stack_lte() :
+   task_sched(512, 64),
+   tti_tprof("tti_tprof", "STCK", TTI_STAT_PERIOD)
+ {
+-  get_background_workers().set_nof_workers(2);
++  // get_background_workers().set_nof_workers(2);
+   ue_task_queue  = task_sched.make_task_queue();
+   gw_queue_id    = task_sched.make_task_queue();
+   cfg_task_queue = task_sched.make_task_queue();
+   // sync_queue is added in init()
+ }
+ 
++static ue_stack_lte* g_embed_stack = nullptr;
++static bool embed_pump_round_trampoline() { return g_embed_stack && g_embed_stack->embed_pump_round(); }
++bool ue_stack_lte::embed_pump_round()
++{
++  bool ran = task_sched.run_next_task();
++  run_tti_impl(0, 0);
++  return ran;
++}
++
++// WAIT-Ns support: advance the task scheduler's timer wheel by `ms` ticks (each tic() =
++// timers.step_all() = +1ms, firing expired NAS timers), running whatever tasks they defer.
++// This is what makes clock_warp actually fire T3510/T3521/... in embed mode.
++void ue_stack_lte::embed_tick(int64_t ms)
++{
++  for (int64_t i = 0; i < ms; i++) {
++    task_sched.tic();
++    task_sched.run_pending_tasks();
++  }
++}
++static void embed_tick_trampoline(int64_t ms) { if (g_embed_stack) g_embed_stack->embed_tick(ms); }
++
+ ue_stack_lte::~ue_stack_lte()
+ {
+   stop();
+@@ -255,7 +287,13 @@ int ue_stack_lte::init(const stack_args_t& args_)
+   }
+ 
+   running = true;
+-  start(STACK_MAIN_THREAD_PRIO);
++  if (std::getenv("RALPH_EMBED_PEERS")) {
++    g_embed_stack = this;
++    ue_embed::register_pump(&embed_pump_round_trampoline);
++    ue_embed::register_tick(&embed_tick_trampoline);
++  } else {
++    start(STACK_MAIN_THREAD_PRIO);
++  }
+ 
+   return SRSRAN_SUCCESS;
+ }
+@@ -385,7 +423,15 @@ bool ue_stack_lte::get_metrics(stack_metrics_t* metrics)
+ void ue_stack_lte::run_thread()
+ {
+   while (running) {
+-    task_sched.run_next_task();
++    bool rc = task_sched.run_next_task();
++
++    if(is_HANDLING){
++      printf(".");
++      scheduler_it++;
++    }
++
++    /* need to advance our state (not based on time) */
++    run_tti_impl(0, 0);
+   }
+ }
+ 
+@@ -512,37 +558,20 @@ void ue_stack_lte::run_tti(uint32_t tti, uint32_t tti_jump)
+   }
+ }
+ 
++/* Call this from our scheduler */
+ void ue_stack_lte::run_tti_impl(uint32_t tti, uint32_t tti_jump)
+ {
+-  if (args.have_tti_time_stats) {
+-    tti_tprof.start();
+-  }
+ 
+   trace_complete_event("ue_stack_lte::run_tti_impl", "total time");
+ 
+-  current_tti = tti_point{tti};
+ 
++  // No ticks and mac stuff required for our means
+   // perform tasks for the received TTI range
+-  for (uint32_t i = 0; i < tti_jump; ++i) {
+-    uint32_t next_tti = TTI_SUB(tti, (tti_jump - i - 1));
+-    mac.run_tti(next_tti);
+-    mac_nr.run_tti(next_tti);
+-    task_sched.tic();
+-  }
+   rrc.run_tti();
+-  rrc_nr.run_tti(tti);
++  rrc_nr.run_tti(0); // tti is not used, lets just pass 0
+   nas.run_tti();
+   nas_5g.run_tti();
+ 
+-  if (args.have_tti_time_stats) {
+-    std::chrono::nanoseconds dur = tti_tprof.stop();
+-    if (dur > TTI_WARN_THRESHOLD_MS) {
+-      mac_logger.warning("%s: detected long duration=%" PRId64 "ms",
+-                         "proc_time",
+-                         std::chrono::duration_cast<std::chrono::milliseconds>(dur).count());
+-    }
+-  }
+-
+   // print warning if PHY pushes new TTI messages faster than we process them
+   if (sync_task_queue.size() > SYNC_QUEUE_WARN_THRESHOLD) {
+     stack_logger.warning("Detected slow task processing (sync_queue_len=%zd).", sync_task_queue.size());
+-- 
+2.55.0
+

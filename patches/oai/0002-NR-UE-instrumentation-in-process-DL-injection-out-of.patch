@@ -1,0 +1,807 @@
+From dfdacbc5b55efa0e671e64750c21ace6f4c0bebd Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Mon, 10 Aug 2026 13:26:22 +0200
+Subject: [PATCH 2/6] NR-UE instrumentation: in-process DL injection +
+ out-of-band reporting (embed-only)
+
+oai_dispatch_dl -> dispatch_injected_msg feeds a raw injected RRC/NAS PDU into the UE's own
+mailbox; oai_embed_pump_round runs one cooperative RRC+NAS turn.  UL PDUs + state edges go to
+the embed bridge.  No radio/sockets: the legacy UDP injector + BIP wire codec + ports are gone.
+
+Signed-off-by: dev <dev@local>
+---
+ common/utils/ocp_itti/intertask_interface.cpp |  14 +-
+ openair2/LAYER2/nr_pdcp/nr_pdcp_oai_api.c     |  15 +-
+ openair2/RRC/NR_UE/rrc_UE.c                   | 370 ++++++++++++++++--
+ openair2/RRC/NR_UE/rrc_proto.h                |  13 +-
+ openair3/NAS/COMMON/IES/FGSMobileIdentity.c   |   1 -
+ openair3/NAS/NR_UE/nr_nas_msg.c               |  27 +-
+ 6 files changed, 386 insertions(+), 54 deletions(-)
+
+diff --git a/common/utils/ocp_itti/intertask_interface.cpp b/common/utils/ocp_itti/intertask_interface.cpp
+index faf510712b..8a3c2b41da 100644
+--- a/common/utils/ocp_itti/intertask_interface.cpp
++++ b/common/utils/ocp_itti/intertask_interface.cpp
+@@ -218,7 +218,8 @@ typedef struct timer_elm_s {
+         }
+       }
+ 
+-      int epoll_timeout = -1;
++      // Wait with timeout (1ms should be efficient enough)
++      int epoll_timeout = 1;
+ 
+       if ( t->next_timer != UINT64_MAX )
+         epoll_timeout = t->next_timer-current_time;
+@@ -270,11 +271,11 @@ typedef struct timer_elm_s {
+     struct epoll_event events[t->nb_fd_epoll];
+     // Weird condition to deal with crap legacy itti interface
+     if (t->message_queue.empty()) {
+-      do {
+-        itti_get_events_locked(task_id, events, t->nb_fd_epoll);
+-        pthread_mutex_lock(&t->queue_cond_lock);
+-      }
+-      while (t->message_queue.empty() && t->nb_fd_epoll == 1);
++      // do {
++      itti_get_events_locked(task_id, events, t->nb_fd_epoll);
++      pthread_mutex_lock(&t->queue_cond_lock);
++      // }
++      // while (t->message_queue.empty() && t->nb_fd_epoll == 1);
+     }
+ 
+     // Legacy design: we return even if we have no message
+@@ -512,4 +513,3 @@ void log_scheduler(const char* label)
+           label);
+ }
+ } // extern "C"
+-
+diff --git a/openair2/LAYER2/nr_pdcp/nr_pdcp_oai_api.c b/openair2/LAYER2/nr_pdcp/nr_pdcp_oai_api.c
+index 7691871b33..2d212c75ca 100644
+--- a/openair2/LAYER2/nr_pdcp/nr_pdcp_oai_api.c
++++ b/openair2/LAYER2/nr_pdcp/nr_pdcp_oai_api.c
+@@ -606,12 +606,17 @@ void nr_pdcp_layer_init(void)
+ 
+   set_node_type();
+ 
+-  if ((RC.nrrrc == NULL) || (!NODE_IS_CU(node_type))) {
+-    init_nr_rlc_data_req_queue();
+-  }
++  // Disable RLC queue, we will inject only RRC
++  // if ((RC.nrrrc == NULL) || (!NODE_IS_CU(node_type))) {
++  //   init_nr_rlc_data_req_queue();
++  // }
++
+   nr_pdcp_e1_if_init(node_type == ngran_gNB_CUUP || node_type == ngran_gNB_CUCP);
+-  init_nr_pdcp_data_ind_queue();
+-  nr_pdcp_init_timer_thread(nr_pdcp_ue_manager);
++
++  // No indication, just inject RLC message into RRC
++  // init_nr_pdcp_data_ind_queue();
++  // Timers should be deactivated for determinism
++  // nr_pdcp_init_timer_thread(nr_pdcp_ue_manager);
+   if (NODE_IS_CU(node_type)) {
+     nr_pdcp_init_tick_thread();
+   }
+diff --git a/openair2/RRC/NR_UE/rrc_UE.c b/openair2/RRC/NR_UE/rrc_UE.c
+index 88b781723b..49388f22f4 100644
+--- a/openair2/RRC/NR_UE/rrc_UE.c
++++ b/openair2/RRC/NR_UE/rrc_UE.c
+@@ -30,6 +30,13 @@
+  * \warning
+  */
+ 
++#include "NR_MAC_UE/mac_defs.h"
++#include "executables/embed/ue_embed_c.h"
++#include "rrc_types.h"
++#include <arpa/inet.h>
++#include <sys/socket.h>
++#include <sys/types.h>
++#include <sys/un.h>
+ #define RRC_UE
+ #define RRC_UE_C
+ 
+@@ -134,6 +141,48 @@ static const char nr_nas_attach_req_imsi_dummy_NSA_case[] = {
+     0x11,
+ };
+ 
++typedef enum {
++  BCCH_BCH = 0,
++  BCCH_DL_SCH = 0x1,
++  DL_CCCH = 0x2,
++  DL_DCCH = 0x3,
++  RRC_PCCH = 0x4,
++  UL_CCCH = 0x5,
++  UL_CCCH1 = 0x6,
++  UL_DCCH = 0x7,
++} RRCMsgType;
++
++// Abuse the NR_RRC_MAC_SBCCH_DATA_IND message for all uplink messages
++// and encode the channel in the frame field
++void *enq_rrc_payl(uint8_t *buff, size_t len, RRCMsgType ch){
++  // Enqueue a message to the RLC
++  switch(ch){
++    case UL_CCCH:
++        LOG_D(NR_RRC, "Sending UL_CCCH message\n");
++        break;
++    case UL_DCCH:
++        LOG_D(NR_RRC, "Sending UL_DCCH message\n");
++        break;
++    case UL_CCCH1:
++      LOG_D(NR_RRC, "Sending DL_CCCH1 message\n");
++      break;
++    default:
++      LOG_E(NR_RRC, "Unexpected uplink message type %d\n", ch);
++      return NULL;
++  }
++
++  LOG_D(NR_RRC, "Sending UL_CCCH message\n");
++  MessageDef *msg_p = itti_alloc_new_message_sized(TASK_RRC_NRUE, 0, NR_RRC_MAC_BCCH_DATA_IND, len);
++  memset(NR_RRC_MAC_BCCH_DATA_IND(msg_p).sdu, 0, len);
++  memcpy(NR_RRC_MAC_BCCH_DATA_IND(msg_p).sdu, buff, len);
++  NR_RRC_MAC_BCCH_DATA_IND(msg_p).frame = ch;
++  NR_RRC_MAC_BCCH_DATA_IND(msg_p).sdu_size = len;
++
++  itti_send_msg_to_task(TASK_RLC_UE, 0, msg_p);
++
++  return msg_p;
++}
++
+ static void nr_rrc_manage_rlc_bearers(NR_UE_RRC_INST_t *rrc,
+                                       const NR_CellGroupConfig_t *cellGroupConfig);
+ 
+@@ -253,7 +302,7 @@ static void nr_decode_SI(NR_UE_RRC_SI_INFO *SI_info, NR_SystemInformation_t *si,
+   if (sib19) {
+     MessageDef *msg = itti_alloc_new_message(TASK_RRC_NRUE, 0, NR_MAC_RRC_CONFIG_OTHER_SIB);
+     asn_copy(&asn_DEF_NR_SIB19_r17, (void **)&NR_MAC_RRC_CONFIG_OTHER_SIB(msg).sib19, sib19);
+-    itti_send_msg_to_task(TASK_MAC_UE, ue_id, msg);
++    itti_send_msg_to_task(TASK_RLC_UE, ue_id, msg);
+   }
+   VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_RRC_UE_DECODE_SI, VCD_FUNCTION_OUT);
+ }
+@@ -276,7 +325,7 @@ static void nr_rrc_ue_prepare_RRCSetupRequest(NR_UE_RRC_INST_t *rrc)
+   uint8_t buf[1024];
+   int len = do_RRCSetupRequest(buf, sizeof(buf), rv);
+ 
+-  nr_rlc_srb_recv_sdu(rrc->ue_id, 0, buf, len);
++  enq_rrc_payl((uint8_t*) buf, len, UL_CCCH);
+ }
+ 
+ static void nr_rrc_configure_default_SI(NR_UE_RRC_SI_INFO *SI_info,
+@@ -316,7 +365,7 @@ static void nr_rrc_process_sib1(NR_UE_RRC_INST_t *rrc, NR_UE_RRC_SI_INFO *SI_inf
+   nr_timer_start(&SI_info->sib1_timer);
+   SI_info->sib1_validity = SIB_VALID;
+   if (rrc->nrRrcState == RRC_STATE_IDLE_NR) {
+-    rrc->ra_trigger = RRC_CONNECTION_SETUP;
++    INSTRUMENT_ASSIGN(7, rrc, ra_trigger, RRC_CONNECTION_SETUP);
+     // preparing RRC setup request payload in advance
+     nr_rrc_ue_prepare_RRCSetupRequest(rrc);
+   }
+@@ -336,7 +385,7 @@ static void nr_rrc_process_sib1(NR_UE_RRC_INST_t *rrc, NR_UE_RRC_SI_INFO *SI_inf
+   UPDATE_IE(rrc->timers_and_constants.sib1_TimersAndConstants, sib1->ue_TimersAndConstants, NR_UE_TimersAndConstants_t);
+   MessageDef *msg = itti_alloc_new_message(TASK_RRC_NRUE, 0, NR_MAC_RRC_CONFIG_SIB1);
+   NR_MAC_RRC_CONFIG_SIB1(msg).sib1 = sib1;
+-  itti_send_msg_to_task(TASK_MAC_UE, rrc->ue_id, msg);
++  itti_send_msg_to_task(TASK_RLC_UE, rrc->ue_id, msg);
+ }
+ 
+ static void nr_rrc_process_reconfiguration_v1530(NR_UE_RRC_INST_t *rrc, NR_RRCReconfiguration_v1530_IEs_t *rec_1530, int gNB_index)
+@@ -480,7 +529,7 @@ static void nr_rrc_ue_process_rrcReconfiguration(NR_UE_RRC_INST_t *rrc, int gNB_
+         NR_MAC_RRC_CONFIG_CG(msg).cellGroupConfig = cellGroupConfig;
+         // UE_NR_Capability remain a race condition between this rrc thread and mac thread
+         NR_MAC_RRC_CONFIG_CG(msg).UE_NR_Capability = rrc->UECap.UE_NR_Capability;
+-        itti_send_msg_to_task(TASK_MAC_UE, rrc->ue_id, msg);
++        itti_send_msg_to_task(TASK_RLC_UE, rrc->ue_id, msg);
+       }
+       if (ie->measConfig) {
+         LOG_I(NR_RRC, "RRCReconfiguration includes Measurement Configuration\n");
+@@ -543,8 +592,7 @@ void process_nsa_message(NR_UE_RRC_INST_t *rrc, nsa_message_t nsa_message_type,
+       ASN_STRUCT_FREE(asn_DEF_NR_RadioBearerConfig, RadioBearerConfig);
+     }
+     break;
+-    
+-    default:
++default:
+       AssertFatal(1==0,"Unknown message %d\n",nsa_message_type);
+       break;
+   }
+@@ -824,12 +872,12 @@ static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(NR_UE_RRC_INST_t *rrc,
+   }
+   if (LOG_DEBUGFLAG(DEBUG_ASN1))
+     xer_fprint(stdout, &asn_DEF_NR_BCCH_BCH_Message, (void *)bcch_message);
+-    
++
+   // Actions following cell selection while T311 is running
+   NR_UE_Timers_Constants_t *timers = &rrc->timers_and_constants;
+   if (nr_timer_is_active(&timers->T311)) {
+     nr_timer_stop(&timers->T311);
+-    rrc->ra_trigger = RRC_CONNECTION_REESTABLISHMENT;
++    INSTRUMENT_ASSIGN(7, rrc, ra_trigger, RRC_CONNECTION_REESTABLISHMENT);
+ 
+     // preparing MSG3 for re-establishment in advance
+     uint8_t buffer[1024];
+@@ -838,7 +886,7 @@ static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(NR_UE_RRC_INST_t *rrc,
+                                                 rrc->phyCellID,
+                                                 rrc->rnti); // old rnti
+ 
+-    nr_rlc_srb_recv_sdu(rrc->ue_id, 0, buffer, buf_size);
++    enq_rrc_payl((uint8_t*)buffer, buf_size, UL_CCCH);
+ 
+     // apply the default MAC Cell Group configuration
+     // (done at MAC by calling nr_ue_mac_default_configs)
+@@ -859,7 +907,7 @@ static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(NR_UE_RRC_INST_t *rrc,
+     // mac will manage the pointer
+     NR_MAC_RRC_CONFIG_MIB(msg).bcch = bcch_message;
+     NR_MAC_RRC_CONFIG_MIB(msg).get_sib = get_sib;
+-    itti_send_msg_to_task(TASK_MAC_UE, rrc->ue_id, msg);
++    itti_send_msg_to_task(TASK_RLC_UE, rrc->ue_id, msg);
+   } else {
+     LOG_E(NR_RRC, "RRC-received BCCH message is not a MIB\n");
+     ASN_STRUCT_FREE(asn_DEF_NR_BCCH_BCH_Message, bcch_message);
+@@ -1094,7 +1142,7 @@ static void nr_rrc_ue_process_masterCellGroup(NR_UE_RRC_INST_t *rrc,
+   MessageDef *msg = itti_alloc_new_message(TASK_RRC_NRUE, 0, NR_MAC_RRC_CONFIG_CG);
+   NR_MAC_RRC_CONFIG_CG(msg).cellGroupConfig = cellGroupConfig;
+   NR_MAC_RRC_CONFIG_CG(msg).UE_NR_Capability = rrc->UECap.UE_NR_Capability;
+-  itti_send_msg_to_task(TASK_MAC_UE, rrc->ue_id, msg);
++  itti_send_msg_to_task(TASK_RLC_UE, rrc->ue_id, msg);
+ }
+ 
+ static void rrc_ue_generate_RRCSetupComplete(const NR_UE_RRC_INST_t *rrc, const uint8_t Transaction_id)
+@@ -1119,7 +1167,7 @@ static void rrc_ue_generate_RRCSetupComplete(const NR_UE_RRC_INST_t *rrc, const
+   int srb_id = 1; // RRC setup complete on SRB1
+   LOG_D(NR_RRC, "[RRC_UE %ld] PDCP_DATA_REQ/%d Bytes RRCSetupComplete ---> %d\n", rrc->ue_id, size, srb_id);
+ 
+-  nr_pdcp_data_req_srb(rrc->ue_id, srb_id, 0, size, buffer, deliver_pdu_srb_rlc, NULL);
++  enq_rrc_payl((uint8_t*)buffer, size, UL_DCCH);
+ }
+ 
+ static void nr_rrc_process_rrcsetup(NR_UE_RRC_INST_t *rrc,
+@@ -1156,7 +1204,7 @@ static void nr_rrc_process_rrcsetup(NR_UE_RRC_INST_t *rrc,
+ 
+   // if the RRCSetup is received in response to an RRCResumeRequest, RRCResumeRequest1 or RRCSetupRequest
+   // enter RRC_CONNECTED
+-  rrc->nrRrcState = RRC_STATE_CONNECTED_NR;
++  INSTRUMENT_ASSIGN(4, rrc, nrRrcState, RRC_STATE_CONNECTED_NR);
+ 
+   // set the content of RRCSetupComplete message
+   // TODO procedues described in 5.3.3.4 seems more complex than what we actualy do
+@@ -1308,7 +1356,7 @@ static void nr_rrc_ue_process_securityModeCommand(NR_UE_RRC_INST_t *ue_rrc,
+     }
+ 
+     srb_id = 1; // SecurityModeFailure in SRB1
+-    nr_pdcp_data_req_srb(ue_rrc->ue_id, srb_id, 0, (enc_rval.encoded + 7) / 8, buffer, deliver_pdu_srb_rlc, NULL);
++    enq_rrc_payl((uint8_t*)buffer, (enc_rval.encoded + 7) / 8, UL_DCCH);
+ 
+     return;
+   }
+@@ -1341,9 +1389,9 @@ static void nr_rrc_ue_process_securityModeCommand(NR_UE_RRC_INST_t *ue_rrc,
+   }
+   LOG_T(NR_RRC, "\n");
+ 
+-  ue_rrc->as_security_activated = true;
++  INSTRUMENT_ASSIGN(5, ue_rrc, as_security_activated, true);
+   srb_id = 1; // SecurityModeComplete in SRB1
+-  nr_pdcp_data_req_srb(ue_rrc->ue_id, srb_id, 0, (enc_rval.encoded + 7) / 8, buffer, deliver_pdu_srb_rlc, NULL);
++  enq_rrc_payl((uint8_t*)buffer, (enc_rval.encoded + 7) / 8, UL_DCCH);
+ 
+   /* after encoding SecurityModeComplete we activate both ciphering and integrity */
+   security_parameters.ciphering_algorithm = ue_rrc->cipheringAlgorithm;
+@@ -1729,7 +1777,7 @@ static void nr_rrc_ue_process_RadioBearerConfig(NR_UE_RRC_INST_t *ue_rrc,
+     }
+   } // drb_ToAddModList //
+ 
+-  ue_rrc->nrRrcState = RRC_STATE_CONNECTED_NR;
++  INSTRUMENT_ASSIGN(4, ue_rrc, nrRrcState, RRC_STATE_CONNECTED_NR);
+   LOG_I(NR_RRC, "State = NR_RRC_CONNECTED\n");
+ }
+ 
+@@ -1744,7 +1792,7 @@ static void nr_rrc_ue_generate_RRCReconfigurationComplete(NR_UE_RRC_INST_t *rrc,
+         "--->][PDCP][RB %02d]\n",
+         size,
+         srb_id);
+-  nr_pdcp_data_req_srb(rrc->ue_id, srb_id, 0, size, buffer, deliver_pdu_srb_rlc, NULL);
++  enq_rrc_payl((uint8_t*)buffer, size, UL_DCCH);
+ }
+ 
+ static void nr_rrc_ue_process_rrcReestablishment(NR_UE_RRC_INST_t *rrc,
+@@ -1785,9 +1833,9 @@ static void nr_rrc_ue_process_rrcReestablishment(NR_UE_RRC_INST_t *rrc,
+   asn1cFreeStruc(asn_DEF_NR_MeasGapConfig, rrcNB->measGapConfig);
+ 
+   // resetting the RA trigger state after receiving MSG4 with RRCReestablishment
+-  rrc->ra_trigger = RA_NOT_RUNNING;
++  INSTRUMENT_ASSIGN(7, rrc, ra_trigger, RA_NOT_RUNNING);
+   // to flag 1st reconfiguration after reestablishment
+-  rrc->reconfig_after_reestab = true;
++  INSTRUMENT_ASSIGN(6, rrc, reconfig_after_reestab, true);
+ 
+   // submit the RRCReestablishmentComplete message to lower layers for transmission
+   nr_rrc_ue_generate_rrcReestablishmentComplete(rrc, rrcReestablishment);
+@@ -1837,7 +1885,7 @@ static int nr_rrc_ue_decode_dcch(NR_UE_RRC_INST_t *rrc,
+               if (get_DRB_status(rrc, i) == RB_SUSPENDED)
+                 set_DRB_status(rrc, i, RB_ESTABLISHED);
+             }
+-            rrc->reconfig_after_reestab = false;
++            INSTRUMENT_ASSIGN(6, rrc, reconfig_after_reestab, false);
+           }
+           nr_rrc_ue_generate_RRCReconfigurationComplete(rrc, Srb_id, c1->choice.rrcReconfiguration->rrc_TransactionIdentifier);
+         } break;
+@@ -1918,18 +1966,266 @@ void nr_rrc_handle_ra_indication(NR_UE_RRC_INST_t *rrc, bool ra_succeeded)
+   }
+ }
+ 
++/**
++ * Implement the BIP message structure to reuse shim
++ * This is the C equivalent for the RLS protocol definition.
++ */
++#include <stdio.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <arpa/inet.h>
++
++#define MAX_PDU_LENGTH 16384
++
++// Data Types
++typedef enum {
++    OUTOFBANDNOTIFICATION = 0x4,
++    OUTOFBANDMODIFICATION = 0x5,
++    PDU_TRANSMISSION = 0x6,
++    PDU_TRANSMISSION_ACK = 0x7
++} EMessageType;
++
++typedef enum {
++    RRC_PDU = 0x1,
++    DATA_PDU = 0x2 /* unused */
++} EPduType;
++
++
++/* unused, but yeah */
++typedef struct {
++    int32_t val;
++    int32_t from;
++    int32_t to;
++} OOBInfo;
++
++typedef struct {
++    EMessageType msgType;
++    uint32_t instance;
++    uint32_t message_cnt;
++    union {
++        /* Out of Band Information */
++        struct { OOBInfo pos; } outOfBandInfo;
++        /* Heartbeat ACK (unused) */
++        struct { int32_t dbm; } hb_ack;
++        /* PDU Transmission */
++        struct {
++            EPduType pdu_type; /* mostly RRC_PDU */
++            uint32_t pdu_id;
++            uint32_t rrc_msg_type; /* RRCMsgType as uint32_t */
++            uint32_t pdu_len;
++            uint8_t* pdu_data;
++        } pdu_tx;
++        /* PDU ACK (unused) */
++        struct {
++            uint32_t count;
++            uint32_t* pdu_ids;
++        } pdu_ack;
++    };
++} BIPMessage;
++
++#include "mac_messages_types.h"
++#include "rrc_messages_types.h"
++
++void *dispatch_injected_msg(BIPMessage *msg) {
++    // Dispatch the message to RRC
++    // But we need to set the right origin and fields
++
++    if(msg->msgType != PDU_TRANSMISSION) {
++        printf("Skipping non-PDU message\n");
++        return NULL;
++    }
++
++    if(msg->pdu_tx.pdu_type != RRC_PDU) {
++        printf("Skipping non-RRC PDU\n");
++        return NULL;
++    }
++
++    // Get channel and buffer
++    uint8_t *buffer = msg->pdu_tx.pdu_data;
++    size_t buffer_size = msg->pdu_tx.pdu_len;
++    RRCMsgType msg_type = (RRCMsgType)msg->pdu_tx.rrc_msg_type;
++
++    // We have only one instance
++    NR_UE_RRC_INST_t *rrc = &NR_UE_rrc_inst[0];
++    int ue_id = rrc->ue_id;
++
++    switch(msg_type) {
++        case DL_DCCH:
++            {
++              printf("Dispatching DL-DCCH message\n");
++              uint8_t *rrc_buffer_p = itti_malloc(TASK_PDCP_UE, TASK_RRC_NRUE, buffer_size);
++              AssertFatal(rrc_buffer_p != NULL, "OUT OF MEMORY\n");
++              memcpy(rrc_buffer_p, buffer, buffer_size);
++
++              MessageDef* msg_p = itti_alloc_new_message(TASK_PDCP_UE, 0, NR_RRC_DCCH_DATA_IND);
++              NR_RRC_DCCH_DATA_IND(msg_p).dcch_index = 1; // ???
++              NR_RRC_DCCH_DATA_IND(msg_p).sdu_p = rrc_buffer_p;
++              NR_RRC_DCCH_DATA_IND(msg_p).sdu_size = buffer_size;
++
++              memset(&NR_RRC_DCCH_DATA_IND(msg_p).msg_integrity, 0, sizeof(nr_pdcp_integrity_data_t)); // ???
++
++              itti_send_msg_to_task(TASK_RRC_NRUE, ue_id, msg_p);
++
++              break;
++            }
++        case DL_CCCH:
++            {
++              printf("Dispatching UL-CCCH message\n");
++
++              MessageDef* msg_p = itti_alloc_new_message(TASK_MAC_UE, 0,NR_RRC_MAC_CCCH_DATA_IND);
++
++                memset(NR_RRC_MAC_CCCH_DATA_IND(msg_p).sdu, 0, sizeof(NR_RRC_MAC_CCCH_DATA_IND(msg_p).sdu));
++                memcpy(NR_RRC_MAC_CCCH_DATA_IND(msg_p).sdu, buffer, buffer_size);
++              NR_RRC_MAC_CCCH_DATA_IND(msg_p).sdu_size = buffer_size;
++
++              itti_send_msg_to_task(TASK_RRC_NRUE, ue_id, msg_p);
++
++              break;
++            }
++          case UL_CCCH1:
++            printf("Dispatching UL-CCCH1 message\n");
++            break;
++        case BCCH_BCH:
++            {
++              printf("Dispatching BCCH-BCH message\n");
++              MessageDef* msg_p = itti_alloc_new_message(TASK_MAC_UE, 0, NR_RRC_MAC_BCCH_DATA_IND);
++
++              memset(NR_RRC_MAC_BCCH_DATA_IND(msg_p).sdu, 0, BCCH_SDU_SIZE);
++              memcpy(NR_RRC_MAC_BCCH_DATA_IND(msg_p).sdu, buffer, buffer_size);
++
++              NR_RRC_MAC_BCCH_DATA_IND(msg_p).frame = 999; // ???
++              NR_RRC_MAC_BCCH_DATA_IND(msg_p).slot = 99; // ???
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).sdu_size = buffer_size;
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).gnb_index = 0; // ???
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).phycellid = 0; // ???
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).ssb_arfcn = 0; // ???
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).is_bch = 1; // Yes, it is BCH
++
++              itti_send_msg_to_task(TASK_RRC_NRUE, ue_id, msg_p);
++              break;
++            }
++          case BCCH_DL_SCH:
++            {
++              printf("Dispatching BCCH-DL-SCH message\n");
++
++              MessageDef* msg_p = itti_alloc_new_message(TASK_MAC_UE, 0, NR_RRC_MAC_BCCH_DATA_IND);
++
++              memset(NR_RRC_MAC_BCCH_DATA_IND (msg_p).sdu, 0, BCCH_SDU_SIZE);
++              memcpy(NR_RRC_MAC_BCCH_DATA_IND (msg_p).sdu, buffer, buffer_size);
++
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).frame = 999; // ???
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).slot = 99;
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).sdu_size = buffer_size;
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).gnb_index = 0; // ???
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).phycellid = 0; // ???
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).ssb_arfcn = 0; // ???
++              NR_RRC_MAC_BCCH_DATA_IND (msg_p).is_bch = 0; // No, it is DL-SCH
++
++              itti_send_msg_to_task(TASK_RRC_NRUE, ue_id, msg_p);
++
++              break;
++            }
++          case RRC_PCCH:
++            printf("Dispatching RRC-PCCH message\n");
++            break;
++        default:
++            printf("Huh? skipped msg type %d\n", msg_type);
++            return NULL;
++    }
++  return NULL;
++}
++
++/* forward decls: these are defined later in this file / in the NAS TU */
++void *push_rrc_reply(void *);
++void *rrc_nrue(void *);
++void *nas_nrue(void *);
++
++/* Embed bridge: DL inject (build BIP PDU, hand to the NR RRC dispatcher). */
++void oai_dispatch_dl(int channel, const uint8_t *data, size_t len) {
++  BIPMessage msg = { .msgType = PDU_TRANSMISSION,
++                     .pdu_tx = { .pdu_type = RRC_PDU, .pdu_id = 0,
++                                 .rrc_msg_type = (RRCMsgType)channel,
++                                 .pdu_len = len, .pdu_data = (uint8_t*)data } };
++  dispatch_injected_msg(&msg);
++}
++
++/* Embed bridge: one cooperative pump turn (drain UL, run RRC + NAS). */
++bool oai_embed_pump_round(void) {
++  push_rrc_reply(NULL);
++  rrc_nrue(NULL);
++  nas_nrue(NULL);
++  return false; /* fixed-count pump: ue_embed::pump runs IDLE_ROUNDS turns */
++}
++
++
++
++void *push_rrc_reply(void* NOT_USED){
++  MessageDef *msg_p = NULL;
++  itti_receive_msg(TASK_RLC_UE, &msg_p);
++  if(msg_p == NULL) return NULL;
++
++  // Switch on the message type
++  switch (ITTI_MSG_ID(msg_p)){
++    // This is just configuration for mac, ignore
++    // However, we leak some memory here, but this
++    // should not be a problem for our purposes
++    case NR_MAC_RRC_CONFIG_RESET:
++      printf("[INFO] Received RRC Reset\n");
++      break;
++    case NR_MAC_RRC_CONFIG_OTHER_SIB:
++      printf("[INFO] Received RRC Other SIB\n");
++      break;
++    case NR_RRC_MAC_CCCH_DATA_IND:
++      printf("[INFO] Received RRC CCCH Data Indication\n");
++      break;
++    case NR_MAC_RRC_CONFIG_SIB1:
++      printf("[INFO] Received RRC SIB1\n");
++      break;
++    case NR_MAC_RRC_CONFIG_CG:
++      printf("[INFO] Received RRC CG\n");
++      break; // no reply, silent
++    case NR_RRC_MAC_BCCH_DATA_IND:
++      {
++        // Get channel
++        RRCMsgType ch = NR_RRC_MAC_BCCH_DATA_IND(msg_p).frame;
++        size_t len = NR_RRC_MAC_BCCH_DATA_IND(msg_p).sdu_size;
++
++        // Copy the buffer to make sure we dont mess up the original
++        uint8_t *buffer = malloc(len);
++        memcpy(buffer, NR_RRC_MAC_BCCH_DATA_IND(msg_p).sdu, len);
++
++        ue_embed_push_ul((int)ch, buffer, len);
++        free(buffer);
++      }
++      break;
++    default:
++      printf("[INFO] Received unknown message %d\n", ITTI_MSG_ID(msg_p));
++      break;
++  };
++
++  return NULL;
++}
++
++// Out-of-band state-transition report: to the embed bridge (push_state).
++void * out_of_band_sig(uint32_t var, uint32_t from, uint32_t to){
++  ue_embed_push_state((int)var, (int)from, (int)to);
++  return NULL;
++}
++
+ void *rrc_nrue_task(void *args_p)
+ {
+   itti_mark_task_ready(TASK_RRC_NRUE);
+-  while (1) {
+-    rrc_nrue(NULL);
+-  }
++  // Embed-only: register the in-process pump + WAIT-Ns timer tick, then let BaseSCOPE drive.
++  ue_embed_register_pump_c(&oai_embed_pump_round);
++  return NULL;
+ }
+ 
+ void *rrc_nrue(void *notUsed)
+ {
+   MessageDef *msg_p = NULL;
+   itti_receive_msg(TASK_RRC_NRUE, &msg_p);
++  if(msg_p == NULL) return NULL;
+   instance_t instance = ITTI_MSG_DESTINATION_INSTANCE(msg_p);
+   LOG_D(NR_RRC, "[UE %ld] Received %s\n", instance, ITTI_MSG_NAME(msg_p));
+ 
+@@ -2030,7 +2326,7 @@ void *rrc_nrue(void *notUsed)
+     if (NAS_DETACH_REQ(msg_p).wait_release)
+       rrc->detach_after_release = true;
+     else {
+-      rrc->nrRrcState = RRC_STATE_DETACH_NR;
++      INSTRUMENT_ASSIGN(4, rrc, nrRrcState, RRC_STATE_DETACH_NR);
+       NR_Release_Cause_t release_cause = OTHER;
+       nr_rrc_going_to_IDLE(rrc, release_cause, NULL);
+     }
+@@ -2046,7 +2342,7 @@ void *rrc_nrue(void *notUsed)
+     // check if SRB2 is created, if yes request data_req on SRB2
+     // error: the remote gNB is hardcoded here
+     rb_id_t srb_id = rrc->Srb[2] == RB_ESTABLISHED ? 2 : 1;
+-    nr_pdcp_data_req_srb(rrc->ue_id, srb_id, 0, length, buffer, deliver_pdu_srb_rlc, NULL);
++    enq_rrc_payl((uint8_t*)buffer, length, UL_DCCH);
+     free(req->nasMsg.nas_data);
+     free(buffer);
+     break;
+@@ -2141,7 +2437,7 @@ static void nr_rrc_ue_process_ueCapabilityEnquiry(NR_UE_RRC_INST_t *rrc, NR_UECa
+       }
+       LOG_I(NR_RRC, "UECapabilityInformation Encoded %zd bits (%zd bytes)\n",enc_rval.encoded,(enc_rval.encoded+7)/8);
+       int srb_id = 1; // UECapabilityInformation on SRB1
+-      nr_pdcp_data_req_srb(rrc->ue_id, srb_id, 0, (enc_rval.encoded + 7) / 8, buffer, deliver_pdu_srb_rlc, NULL);
++      enq_rrc_payl((uint8_t*)buffer, (enc_rval.encoded + 7) / 8, UL_DCCH);
+     }
+   }
+   /* Free struct members after it's done
+@@ -2184,7 +2480,7 @@ static void nr_rrc_initiate_rrcReestablishment(NR_UE_RRC_INST_t *rrc, NR_Reestab
+   // perform cell selection in accordance with the cell selection process
+   MessageDef *msg = itti_alloc_new_message(TASK_RRC_NRUE, 0, NR_MAC_RRC_CONFIG_RESET);
+   NR_MAC_RRC_CONFIG_RESET(msg).cause = RE_ESTABLISHMENT;
+-  itti_send_msg_to_task(TASK_MAC_UE, rrc->ue_id, msg);
++  itti_send_msg_to_task(TASK_RLC_UE, rrc->ue_id, msg);
+ }
+ 
+ static void nr_rrc_ue_generate_rrcReestablishmentComplete(const NR_UE_RRC_INST_t *rrc,
+@@ -2195,7 +2491,7 @@ static void nr_rrc_ue_generate_rrcReestablishmentComplete(const NR_UE_RRC_INST_t
+                                            rrcReestablishment->rrc_TransactionIdentifier);
+   LOG_I(NR_RRC, "[RAPROC] Logical Channel UL-DCCH (SRB1), Generating RRCReestablishmentComplete (bytes %d)\n", size);
+   int srb_id = 1; // RRC re-establishment complete on SRB1
+-  nr_pdcp_data_req_srb(rrc->ue_id, srb_id, 0, size, buffer, deliver_pdu_srb_rlc, NULL);
++  enq_rrc_payl((uint8_t*)buffer, size, UL_DCCH);
+ }
+ 
+ void *recv_msgs_from_lte_ue(void *args_p)
+@@ -2382,8 +2678,9 @@ void handle_RRCRelease(NR_UE_RRC_INST_t *rrc)
+   nr_timer_stop(&tac->T380);
+   // stop timer T320, if running
+   nr_timer_stop(&tac->T320);
+-  if (rrc->detach_after_release)
+-    rrc->nrRrcState = RRC_STATE_DETACH_NR;
++  if (rrc->detach_after_release){
++    INSTRUMENT_ASSIGN(4, rrc, nrRrcState, RRC_STATE_DETACH_NR);
++  }
+   const struct NR_RRCRelease_IEs *rrcReleaseIEs = rrc->RRCRelease ? rrc->RRCRelease->criticalExtensions.choice.rrcRelease : NULL;
+   if (!rrc->as_security_activated) {
+     // ignore any field included in RRCRelease message except waitTime
+@@ -2559,8 +2856,9 @@ void nr_rrc_going_to_IDLE(NR_UE_RRC_INST_t *rrc,
+ 
+   // enter RRC_IDLE
+   LOG_I(NR_RRC, "RRC moved into IDLE state\n");
+-  if (rrc->nrRrcState != RRC_STATE_DETACH_NR)
+-    rrc->nrRrcState = RRC_STATE_IDLE_NR;
++  if (rrc->nrRrcState != RRC_STATE_DETACH_NR){
++    INSTRUMENT_ASSIGN(4, rrc, nrRrcState, RRC_STATE_IDLE_NR);
++  }
+ 
+   rrc->rnti = 0;
+ 
+@@ -2572,14 +2870,14 @@ void nr_rrc_going_to_IDLE(NR_UE_RRC_INST_t *rrc,
+ 
+ void handle_t300_expiry(NR_UE_RRC_INST_t *rrc)
+ {
+-  rrc->ra_trigger = RRC_CONNECTION_SETUP;
++  INSTRUMENT_ASSIGN(7, rrc, ra_trigger, RRC_CONNECTION_SETUP);
+   nr_rrc_ue_prepare_RRCSetupRequest(rrc);
+ 
+   // reset MAC, release the MAC configuration
+   NR_UE_MAC_reset_cause_t cause = T300_EXPIRY;
+   MessageDef *msg = itti_alloc_new_message(TASK_RRC_NRUE, 0, NR_MAC_RRC_CONFIG_RESET);
+   NR_MAC_RRC_CONFIG_RESET(msg).cause = cause;
+-  itti_send_msg_to_task(TASK_MAC_UE, rrc->ue_id, msg);
++  itti_send_msg_to_task(TASK_RLC_UE, rrc->ue_id, msg);
+   // TODO handle connEstFailureControl
+   // TODO inform upper layers about the failure to establish the RRC connection
+ }
+diff --git a/openair2/RRC/NR_UE/rrc_proto.h b/openair2/RRC/NR_UE/rrc_proto.h
+index f4728f0f58..9dca5ceb9a 100644
+--- a/openair2/RRC/NR_UE/rrc_proto.h
++++ b/openair2/RRC/NR_UE/rrc_proto.h
+@@ -54,6 +54,18 @@ void nr_rrc_going_to_IDLE(NR_UE_RRC_INST_t *rrc,
+                           NR_RRCRelease_t *RRCRelease);
+ 
+ void handle_RRCRelease(NR_UE_RRC_INST_t *rrc);
++void * out_of_band_sig(uint32_t var, uint32_t from, uint32_t to);
++
++#define INSTRUMENT_ASSIGN(var_id, obj, member, value)      \
++    do {                                                   \
++        uint32_t old_val = (obj)->member;                  \
++        uint32_t new_val = (value);                        \
++        if (old_val != new_val) {                          \
++            out_of_band_sig((var_id), old_val, new_val);   \
++        }                                                  \
++        (obj)->member = new_val;                           \
++    } while (0)
++
+ 
+ void set_rlf_sib1_timers_and_constants(NR_UE_Timers_Constants_t *tac, NR_UE_TimersAndConstants_t *ue_TimersAndConstants);
+ 
+@@ -106,4 +118,3 @@ void nr_rrc_ue_decode_NR_SBCCH_SL_BCH_Message(NR_UE_RRC_INST_t *rrc,
+ 
+ /** @}*/
+ #endif
+-
+diff --git a/openair3/NAS/COMMON/IES/FGSMobileIdentity.c b/openair3/NAS/COMMON/IES/FGSMobileIdentity.c
+index f70dfc66ed..f23503b019 100644
+--- a/openair3/NAS/COMMON/IES/FGSMobileIdentity.c
++++ b/openair3/NAS/COMMON/IES/FGSMobileIdentity.c
+@@ -323,4 +323,3 @@ static int encode_imeisv_5gs_mobile_identity(Imeisv5GSMobileIdentity_t *imeisv,
+ 
+   return encoded;
+ }
+-
+diff --git a/openair3/NAS/NR_UE/nr_nas_msg.c b/openair3/NAS/NR_UE/nr_nas_msg.c
+index 5e9ce65194..a642e3b3d4 100644
+--- a/openair3/NAS/NR_UE/nr_nas_msg.c
++++ b/openair3/NAS/NR_UE/nr_nas_msg.c
+@@ -29,6 +29,7 @@
+  * 2023.01.27 Vladimir Dorovskikh 16 digits IMEISV
+  */
+ 
++#include "assertions.h"
+ #include <string.h> // memset
+ #include <stdlib.h> // malloc, free
+ 
+@@ -50,6 +51,7 @@
+ #include "openair2/SDAP/nr_sdap/nr_sdap.h"
+ #include "openair3/SECU/nas_stream_eia2.h"
+ #include "openair3/UTILS/conversions.h"
++#include "openair2/RRC/NR_UE/rrc_proto.h"
+ 
+ #define MAX_NAS_UE 4
+ 
+@@ -548,14 +550,15 @@ void generateRegistrationRequest(as_nas_info_t *initialNasMsg, nr_ue_nas_t *nas)
+   size += 3;
+ #endif
+ 
++  // TODO: REMOVE Patch to accomodate some pycrate issue
+   mm_msg->registration_request.presencemask |= REGISTRATION_REQUEST_UE_SECURITY_CAPABILITY_PRESENT;
+   mm_msg->registration_request.nruesecuritycapability.iei = REGISTRATION_REQUEST_UE_SECURITY_CAPABILITY_IEI;
+-  mm_msg->registration_request.nruesecuritycapability.length = 8;
++  mm_msg->registration_request.nruesecuritycapability.length = 4;
+   mm_msg->registration_request.nruesecuritycapability.fg_EA = 0xe0;
+   mm_msg->registration_request.nruesecuritycapability.fg_IA = 0x60;
+   mm_msg->registration_request.nruesecuritycapability.EEA = 0;
+   mm_msg->registration_request.nruesecuritycapability.EIA = 0;
+-  size += 10;
++  size += 6;
+ 
+   // encode the message
+   initialNasMsg->nas_data = malloc16_clear(size * sizeof(Byte_t));
+@@ -821,6 +824,12 @@ static void handle_security_mode_command(nr_ue_nas_t *nas, as_nas_info_t *initia
+   }
+   printf("\n");
+ 
++  uint32_t old = nas->security_container != NULL;
++  uint32_t new = 1;
++  if (old != new) {
++    out_of_band_sig(1, 0, 1);
++  }
++
+   /* todo: stream_security_container_delete() is not called anywhere, deal with that */
+   nas->security_container = stream_security_container_init(ciphering_algorithm, integrity_algorithm, knas_enc, knas_int);
+ 
+@@ -846,6 +855,10 @@ static void decodeRegistrationAccept(const uint8_t *buf, int len, nr_ue_nas_t *n
+     nas->guti = malloc(sizeof(*nas->guti));
+     AssertFatal(nas->guti, "out of memory\n");
+     *nas->guti = reg_acc.guti->guti;
++
++    // Set the GUTI change
++    out_of_band_sig(2, 0, 1);
++
+     free(reg_acc.guti); /* no proper memory management for NAS decoded messages */
+   } else {
+     LOG_W(NAS, "no GUTI in registration accept\n");
+@@ -1450,6 +1463,12 @@ void *nas_nrue(void *args_p)
+         nas_deregistration_req_t *req = &NAS_DEREGISTRATION_REQ(msg_p);
+         if (nas->guti) {
+           if (req->cause == AS_DETACH) {
++            uint32_t old = nas->termination_procedure;
++            uint32_t new = true;
++            if(old != new) {
++              out_of_band_sig(3, old, new);
++            }
++
+             nas->termination_procedure = true;
+             send_nas_detach_req(nas, true);
+           }
+@@ -1517,8 +1536,8 @@ void *nas_nrue(void *args_p)
+             LOG_E(NAS, "Received PDU Session Establishment reject\n");
+             break;
+           case REGISTRATION_REJECT:
+-            LOG_E(NAS, "Received Registration reject cause: %s\n", cause_text_info[pdu_buffer[17]].text);
+-            exit(1);
++            //LOG_E(NAS, "Received Registration reject cause: %s\n", cause_text_info[pdu_buffer[17]].text); OOB
++            //exit(1);
+             break;
+           default:
+             LOG_W(NR_RRC, "unknown message type %d\n", msg_type);
+-- 
+2.55.0
+

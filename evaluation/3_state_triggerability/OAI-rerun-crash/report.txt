@@ -1,0 +1,423 @@
+====================================================================================================
+STATE-DEPENDENT TRIGGERABILITY -- OAI nr-uesoftmodem findings x learned state machine
+====================================================================================================
+
+model         : evaluation/1_active_learning_results/OAI/basescope/model_latest.dot
+model states  : 50   (this pass's denominator)
+strip mode    : head
+image         : oai-fuzz:latest   <-- NOT the target default
+s0 is not a fresh UE  : it is reached by RRC-MIBSIB1+RRC-Setup, so every MIN DIST below is
+                        counted FROM a camped, RRC-connected UE
+states walked : 50  (usable 49, dropped 1)
+  dropped     : s1(ABORT/ASan)
+distinct UE state vectors over the usable walks: 11
+  (49 model states end on 11 distinct probe vectors.  NOT a contradiction: the
+   learner separates states by observed TRANSITIONS ({0x1:2->1}), this fingerprint
+   records final VALUES, so two states reached by different paths can end alike.)
+
+  TRIGGERABLE   states in which the finding fired: the UE corrupted memory (ASan,
+                SEGV, an abort)
+  ALL STATES    states walked and usable -- the denominator
+  MIN DIST      fewest transitions from s0 to a state where it fired.  s0 itself is 0,
+                so 0 means no walk is needed at all.
+
+FINDING                                        TRIGGERABLE ALL STATES MIN DIST
+--------------------------------------------------------------------------------
+O10:10_rrc_reconfiguration_npd                          49         49        0
+O11:11_index_out_of_bounds_nr_meas_id_to_add_m          49         49        0
+O12:12_uaf_in_ue_capab_req_handling                     49         49        0
+?:13_HOB_pdu_sess_accept                                26         49        1  <-- baseline did NOT fire
+O5:5_incorrect_length_assumption_dl_nas_transp          31         49        0
+O6:6_trigger_assert_on_incorrect_reg_accept_pa          42         49        0
+O7:7_crash_on_5g_empty_identity_type_encode             31         49        0
+O9:9_npd_on_dl_info_transfer_wo_dedicated_nas_          49         49        0
+O1:(no PoC in this directory)                       no PoC          -        -  <-- Incorrect assumption about RegistrationReject length (write-up only)
+--------------------------------------------------------------------------------
+The 1 row(s) marked `no PoC` are in the paper but have no reproducer here, so
+this tool cannot measure them either way -- their paper number came from
+somewhere else.  They are NOT zeros.
+
+ANS > TRIGGERABLE means the UE still processed the trigger in states where it did
+not fire.  The histograms below say what the UE actually did in each:
+  ?:13_HOB_pdu_sess_accept                                   flagged 26, answered 49
+  O5:5_incorrect_length_assumption_dl_nas_transport          flagged 31, answered 49
+  O6:6_trigger_assert_on_incorrect_reg_accept_parsing        flagged 42, answered 49
+  O7:7_crash_on_5g_empty_identity_type_encode                flagged 31, answered 49
+
+COLD = the trigger fired with NO walk at all -- no camping, no RRC connection.
+For these the state count is NOT a measure of reach: the trigger has no
+precondition in this target, so every state trivially exposes it.  (The embed
+driver injects DL PDUs directly into RRC, so delivery itself needs no radio
+link; over the air an SRB would still be required.)
+  O10:10_rrc_reconfiguration_npd
+  O11:11_index_out_of_bounds_nr_meas_id_to
+  O12:12_uaf_in_ue_capab_req_handling
+  ?:13_HOB_pdu_sess_accept
+  O5:5_incorrect_length_assumption_dl_nas_
+  O6:6_trigger_assert_on_incorrect_reg_acc
+  O7:7_crash_on_5g_empty_identity_type_enc
+  O9:9_npd_on_dl_info_transfer_wo_dedicate
+
+PER-FINDING STATE SETS
+
+  O10:10_rrc_reconfiguration_npd   [Unchecked RRCReconfig_v1560_IEs in RRC Reconfiguration]
+    fired  : 49/49   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d1) s6(d2) s7(d3) s8(d3) s9(d2) s10(d4) s11(d2) s12(d3) s13(d2) s14(d3) s15(d4) s16(d3) s17(d4) s18(d5) s19(d2) s20(d3) s21(d4) s22(d3) s23(d3) s24(d2) s25(d3) s26(d4) s27(d5) s28(d3) s29(d4) s30(d2) s31(d2) s32(d4) s33(d1) s34(d4) s35(d3) s36(d5) s37(d1) s38(d2) s39(d3) s40(d4) s41(d4) s42(d4) s43(d3) s44(d3) s45(d4) s46(d3) s47(d2) s48(d3) s49(d3)
+    quiet  : -
+    the UE's answer to the trigger:
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s3 *s4 *s16 *s17 *s19 *s20
+       6 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s6 *s7 *s18 *s21 *s35 *s42
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s11 *s12 *s23 *s26 *s27 *s34
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 *s37 *s38
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + SecurityModeComple
+                 *s2 *s13 *s14
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s5 *s24 *s25
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s8 *s10 *s40
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s9 *s15 *s22
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s28 *s29 *s30
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s32 *s41 *s48
+       2 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s31 *s49
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s33 *s44
+       2 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s36 *s45
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s39
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s43
+       1 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s46
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s47
+
+  O11:11_index_out_of_bounds_nr_meas_id_to_add_modd_t   [Constrained write for 6-bit MeasID in RRC Reconfiguration]
+    fired  : 49/49   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d1) s6(d2) s7(d3) s8(d3) s9(d2) s10(d4) s11(d2) s12(d3) s13(d2) s14(d3) s15(d4) s16(d3) s17(d4) s18(d5) s19(d2) s20(d3) s21(d4) s22(d3) s23(d3) s24(d2) s25(d3) s26(d4) s27(d5) s28(d3) s29(d4) s30(d2) s31(d2) s32(d4) s33(d1) s34(d4) s35(d3) s36(d5) s37(d1) s38(d2) s39(d3) s40(d4) s41(d4) s42(d4) s43(d3) s44(d3) s45(d4) s46(d3) s47(d2) s48(d3) s49(d3)
+    quiet  : -
+    the UE's answer to the trigger:
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s3 *s4 *s16 *s17 *s19 *s20
+       6 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s6 *s7 *s18 *s21 *s35 *s42
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s11 *s12 *s23 *s26 *s27 *s34
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 *s37 *s38
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + SecurityModeComple
+                 *s2 *s13 *s14
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s5 *s24 *s25
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s8 *s10 *s40
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s9 *s15 *s22
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s28 *s29 *s30
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s32 *s41 *s48
+       2 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s31 *s49
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s33 *s44
+       2 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s36 *s45
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s39
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s43
+       1 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s46
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s47
+
+  O12:12_uaf_in_ue_capab_req_handling   [Use-after-free for RRC UECapabilityRequest handling]
+    fired  : 49/49   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d1) s6(d2) s7(d3) s8(d3) s9(d2) s10(d4) s11(d2) s12(d3) s13(d2) s14(d3) s15(d4) s16(d3) s17(d4) s18(d5) s19(d2) s20(d3) s21(d4) s22(d3) s23(d3) s24(d2) s25(d3) s26(d4) s27(d5) s28(d3) s29(d4) s30(d2) s31(d2) s32(d4) s33(d1) s34(d4) s35(d3) s36(d5) s37(d1) s38(d2) s39(d3) s40(d4) s41(d4) s42(d4) s43(d3) s44(d3) s45(d4) s46(d3) s47(d2) s48(d3) s49(d3)
+    quiet  : -
+    the UE's answer to the trigger:
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s3 *s4 *s16 *s17 *s19 *s20 *s47
+       7 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s6 *s7 *s18 *s21 *s35 *s42 *s46
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s11 *s12 *s23 *s26 *s27 *s34
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s0 *s33 *s37 *s38 *s44
+       5 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s5 *s24 *s25 *s31 *s49
+       4 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s28 *s29 *s30 *s39
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + SecurityModeComple
+                 *s2 *s13 *s14
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s8 *s10 *s40
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s9 *s15 *s22
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s32 *s41 *s48
+       2 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s36 *s45
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s43
+
+  ?:13_HOB_pdu_sess_accept   [heap overflow needing a PRE-CAMP UE -- in no paper row]
+    fired  : 26/49   min 1 transition from s0 (s3)
+             s3(d1) s4(d2) s6(d2) s7(d3) s8(d3) s10(d4) s11(d2) s12(d3) s16(d3) s17(d4) s18(d5) s19(d2) s20(d3) s21(d4) s23(d3) s26(d4) s27(d5) s32(d4) s34(d4) s35(d3) s36(d5) s40(d4) s41(d4) s42(d4) s45(d4) s48(d3)
+    quiet  : s0 s2 s5 s9 s13 s14 s15 s22 s24 s25 s28 s29 s30 s31 s33 s37 s38 s39 s43 s44 s46 s47 s49
+    the UE's answer to the trigger:
+      12 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 s0 s2 s5 s9 s13 s14 s15 s22 s24 s25 s37 s38
+      12 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s3 *s4 *s11 *s12 *s16 *s17 *s19 *s20 *s23 *s26 *s27 *s34
+       9 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s6 *s7 *s8 *s10 *s18 *s21 *s35 *s40 *s42
+       5 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s32 *s36 *s41 *s45 *s48
+       4 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 s28 s29 s30 s43
+       4 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 s31 s33 s44 s49
+       2 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 s46 s47
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 s39
+
+  O5:5_incorrect_length_assumption_dl_nas_transport   [Incorrect assumption about DLNASTransport length]
+    fired  : 31/49   min 0 transitions from s0 (s0)
+             s0(d0) s3(d1) s4(d2) s5(d1) s6(d2) s7(d3) s16(d3) s17(d4) s18(d5) s19(d2) s20(d3) s21(d4) s24(d2) s25(d3) s28(d3) s29(d4) s30(d2) s31(d2) s32(d4) s33(d1) s35(d3) s37(d1) s38(d2) s39(d3) s41(d4) s42(d4) s44(d3) s46(d3) s47(d2) s48(d3) s49(d3)
+    quiet  : s2 s8 s9 s10 s11 s12 s13 s14 s15 s22 s23 s26 s27 s34 s36 s40 s43 s45
+    the UE's answer to the trigger:
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s3 *s4 *s16 *s17 *s19 *s20
+       6 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s6 *s7 *s18 *s21 *s35 *s42
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s11 s12 s23 s26 s27 s34
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 *s37 *s38
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + SecurityModeComple
+                 s2 s13 s14
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s5 *s24 *s25
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 s8 s10 s40
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 s9 s15 s22
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s28 *s29 *s30
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s32 *s41 *s48
+       2 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s31 *s49
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s33 *s44
+       2 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 s36 s45
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s39
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 s43
+       1 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s46
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s47
+
+  O6:6_trigger_assert_on_incorrect_reg_accept_parsing   [assert on RegistrationAccept message parsing]
+    fired  : 42/49   min 0 transitions from s0 (s0)
+             s0(d0) s3(d1) s4(d2) s5(d1) s6(d2) s7(d3) s8(d3) s10(d4) s11(d2) s12(d3) s16(d3) s17(d4) s18(d5) s19(d2) s20(d3) s21(d4) s23(d3) s24(d2) s25(d3) s26(d4) s27(d5) s28(d3) s29(d4) s30(d2) s31(d2) s32(d4) s33(d1) s34(d4) s35(d3) s36(d5) s37(d1) s38(d2) s39(d3) s40(d4) s41(d4) s42(d4) s44(d3) s45(d4) s46(d3) s47(d2) s48(d3) s49(d3)
+    quiet  : s2 s9 s13 s14 s15 s22 s43
+    the UE's answer to the trigger:
+       6 states  RRC-SecurityModeFailure + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s3 *s4 *s16 *s17 *s19 *s20
+       6 states  RRC-ReestablishmentComplete + RRC-SecurityModeFailure + RRC-SetupComplete-MM-Reg
+                 *s6 *s7 *s18 *s21 *s35 *s42
+       6 states  RRC-SecurityModeFailure + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s11 *s12 *s23 *s26 *s27 *s34
+       3 states  RRC-SecurityModeFailure + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s0 *s37 *s38
+       3 states  RRC-SecurityModeFailure + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s2 s13 s14
+       3 states  RRC-ReestablishmentComplete + RRC-SecurityModeFailure + RRC-SetupComplete-MM-Reg
+                 *s5 *s24 *s25
+       3 states  RRC-ReestablishmentComplete + RRC-SecurityModeFailure + RRC-SetupComplete-MM-Reg
+                 *s8 *s10 *s40
+       3 states  RRC-ReestablishmentComplete + RRC-SecurityModeFailure + RRC-SetupComplete-MM-Reg
+                 s9 s15 s22
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SecurityModeFail
+                 *s28 *s29 *s30
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SecurityModeFail
+                 *s32 *s41 *s48
+       2 states  RRC-ReestablishmentComplete + RRC-SecurityModeFailure + RRC-SetupComplete-MM-Reg
+                 *s31 *s49
+       2 states  RRC-SecurityModeFailure + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s33 *s44
+       2 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SecurityModeFail
+                 *s36 *s45
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SecurityModeFail
+                 *s39
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SecurityModeFail
+                 s43
+       1 states  RRC-ReestablishmentComplete + RRC-SecurityModeFailure + RRC-SetupComplete-MM-Reg
+                 *s46
+       1 states  RRC-SecurityModeFailure + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s47
+
+  O7:7_crash_on_5g_empty_identity_type_encode   [Encoding a reply w/ Identity Type 0]
+    fired  : 31/49   min 0 transitions from s0 (s0)
+             s0(d0) s3(d1) s4(d2) s5(d1) s6(d2) s7(d3) s16(d3) s17(d4) s18(d5) s19(d2) s20(d3) s21(d4) s24(d2) s25(d3) s28(d3) s29(d4) s30(d2) s31(d2) s32(d4) s33(d1) s35(d3) s37(d1) s38(d2) s39(d3) s41(d4) s42(d4) s44(d3) s46(d3) s47(d2) s48(d3) s49(d3)
+    quiet  : s2 s8 s9 s10 s11 s12 s13 s14 s15 s22 s23 s26 s27 s34 s36 s40 s43 s45
+    the UE's answer to the trigger:
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s3 *s4 *s16 *s17 *s19 *s20
+       6 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s6 *s7 *s18 *s21 *s35 *s42
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s11 s12 s23 s26 s27 s34
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 *s37 *s38
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + SecurityModeComple
+                 s2 s13 s14
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s5 *s24 *s25
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 s8 s10 s40
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 s9 s15 s22
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s28 *s29 *s30
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s32 *s41 *s48
+       2 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s31 *s49
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s33 *s44
+       2 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 s36 s45
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s39
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 s43
+       1 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s46
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s47
+
+  O9:9_npd_on_dl_info_transfer_wo_dedicated_nas_execute_w_baseline_eq_1_env   [Access of empty NAS payload in RRC DLInformationTransfer]
+    fired  : 49/49   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d1) s6(d2) s7(d3) s8(d3) s9(d2) s10(d4) s11(d2) s12(d3) s13(d2) s14(d3) s15(d4) s16(d3) s17(d4) s18(d5) s19(d2) s20(d3) s21(d4) s22(d3) s23(d3) s24(d2) s25(d3) s26(d4) s27(d5) s28(d3) s29(d4) s30(d2) s31(d2) s32(d4) s33(d1) s34(d4) s35(d3) s36(d5) s37(d1) s38(d2) s39(d3) s40(d4) s41(d4) s42(d4) s43(d3) s44(d3) s45(d4) s46(d3) s47(d2) s48(d3) s49(d3)
+    quiet  : -
+    the UE's answer to the trigger:
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s3 *s4 *s16 *s17 *s19 *s20
+       6 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s6 *s7 *s18 *s21 *s35 *s42
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s11 *s12 *s23 *s26 *s27 *s34
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 *s37 *s38
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + SecurityModeComple
+                 *s2 *s13 *s14
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s5 *s24 *s25
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s8 *s10 *s40
+       3 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s9 *s15 *s22
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s28 *s29 *s30
+       3 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s32 *s41 *s48
+       2 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s31 *s49
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s33 *s44
+       2 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s36 *s45
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s39
+       1 states  RRC-ReconfigurationComplete + RRC-ReestablishmentComplete + RRC-SetupComplete-MM
+                 *s43
+       1 states  RRC-ReestablishmentComplete + RRC-SetupComplete-MM-RegistrationRequest + RRC-Set
+                 *s46
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s47
+
+MINIMUM TRANSITIONS FROM s0 TO A FIRING STATE
+  O10:10_rrc_reconfiguration_npd                  0
+  O11:11_index_out_of_bounds_nr_meas_id_to        0
+  O12:12_uaf_in_ue_capab_req_handling             0
+  ?:13_HOB_pdu_sess_accept                        1
+  O5:5_incorrect_length_assumption_dl_nas_        0
+  O6:6_trigger_assert_on_incorrect_reg_acc        0
+  O7:7_crash_on_5g_empty_identity_type_enc        0
+  O9:9_npd_on_dl_info_transfer_wo_dedicate        0
+
+BY WALK DEPTH -- firing cells / cells, over the 8 findings expected to fire
+  depth 0       7/8    88%
+  depth 1      33/40   82%
+  depth 2      73/88   83%
+  depth 3     112/136  82%
+  depth 4      81/96   84%
+  depth 5      20/24   83%
+
+PER-STATE COUNTS (how many findings does this state expose?)
+  s0     d0   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s2     d1   4/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s3     d1   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s4     d2   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s5     d1   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s6     d2   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s7     d3   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s8     d3   6/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O6:6_trigger_assert_on_incorrect_reg_acc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s9     d2   4/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s10    d4   6/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O6:6_trigger_assert_on_incorrect_reg_acc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s11    d2   6/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O6:6_trigger_assert_on_incorrect_reg_acc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s12    d3   6/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O6:6_trigger_assert_on_incorrect_reg_acc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s13    d2   4/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s14    d3   4/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s15    d4   4/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s16    d3   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s17    d4   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s18    d5   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s19    d2   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s20    d3   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s21    d4   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s22    d3   4/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s23    d3   6/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O6:6_trigger_assert_on_incorrect_reg_acc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s24    d2   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s25    d3   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s26    d4   6/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O6:6_trigger_assert_on_incorrect_reg_acc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s27    d5   6/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O6:6_trigger_assert_on_incorrect_reg_acc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s28    d3   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s29    d4   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s30    d2   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s31    d2   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s32    d4   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s33    d1   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s34    d4   6/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O6:6_trigger_assert_on_incorrect_reg_acc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s35    d3   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s36    d5   6/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O6:6_trigger_assert_on_incorrect_reg_acc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s37    d1   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s38    d2   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s39    d3   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s40    d4   6/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O6:6_trigger_assert_on_incorrect_reg_acc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s41    d4   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s42    d4   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s43    d3   4/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s44    d3   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s45    d4   6/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O6:6_trigger_assert_on_incorrect_reg_acc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s46    d3   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s47    d2   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s48    d3   8/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling ?:13_HOB_pdu_sess_accept O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+  s49    d3   7/ 8  O10:10_rrc_reconfiguration_npd O11:11_index_out_of_bounds_nr_meas_id_to O12:12_uaf_in_ue_capab_req_handling O5:5_incorrect_length_assumption_dl_nas_ O6:6_trigger_assert_on_incorrect_reg_acc O7:7_crash_on_5g_empty_identity_type_enc O9:9_npd_on_dl_info_transfer_wo_dedicate
+

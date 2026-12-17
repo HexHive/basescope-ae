@@ -1,0 +1,587 @@
+From 9b2439ccbeae410b0266171161fbc6950130abc9 Mon Sep 17 00:00:00 2001
+From: Eduard Vlad <eduard.vlad@epfl.ch>
+Date: Fri, 24 Oct 2025 11:58:43 +0000
+Subject: [PATCH 1/4] Instrumentation: compile minimal amount of code for
+ testing
+
+Signed-Off-By: Anonymous Author
+Signed-off-by: dev <dev@local>
+---
+ CMakeLists.txt                               | 38 +++++++++++---------
+ lib/CMakeLists.txt                           |  2 +-
+ lib/examples/CMakeLists.txt                  |  2 +-
+ lib/src/common/CMakeLists.txt                |  2 +-
+ lib/src/mac/CMakeLists.txt                   |  2 +-
+ lib/src/phy/cfr/CMakeLists.txt               |  2 +-
+ lib/src/phy/ch_estimation/CMakeLists.txt     |  2 +-
+ lib/src/phy/channel/CMakeLists.txt           |  2 +-
+ lib/src/phy/common/CMakeLists.txt            |  2 +-
+ lib/src/phy/dft/CMakeLists.txt               |  2 +-
+ lib/src/phy/fec/CMakeLists.txt               |  2 +-
+ lib/src/phy/fec/block/CMakeLists.txt         |  2 +-
+ lib/src/phy/fec/convolutional/CMakeLists.txt |  2 +-
+ lib/src/phy/fec/ldpc/CMakeLists.txt          |  2 +-
+ lib/src/phy/fec/polar/CMakeLists.txt         |  2 +-
+ lib/src/phy/fec/turbo/CMakeLists.txt         |  2 +-
+ lib/src/phy/mimo/CMakeLists.txt              |  2 +-
+ lib/src/phy/modem/CMakeLists.txt             |  2 +-
+ lib/src/phy/modem/demod_soft.c               |  8 ++---
+ lib/src/phy/phch/CMakeLists.txt              |  2 +-
+ lib/src/phy/resampling/CMakeLists.txt        |  2 +-
+ lib/src/phy/scrambling/CMakeLists.txt        |  2 +-
+ lib/src/phy/sync/CMakeLists.txt              |  2 +-
+ lib/src/phy/sync/pss.c                       |  4 +--
+ lib/src/phy/ue/CMakeLists.txt                |  2 +-
+ lib/src/phy/utils/CMakeLists.txt             |  2 +-
+ lib/src/radio/CMakeLists.txt                 |  2 +-
+ srsenb/CMakeLists.txt                        |  2 +-
+ srsgnb/src/stack/mac/CMakeLists.txt          |  2 +-
+ srsgnb/src/stack/ngap/CMakeLists.txt         |  2 +-
+ srsgnb/src/stack/ric/CMakeLists.txt          |  2 +-
+ srsgnb/src/stack/rrc/CMakeLists.txt          |  2 +-
+ srsue/src/CMakeLists.txt                     |  2 +-
+ srsue/src/phy/CMakeLists.txt                 |  2 +-
+ srsue/src/stack/mac/CMakeLists.txt           |  2 +-
+ srsue/src/stack/mac_nr/CMakeLists.txt        |  2 +-
+ srsue/src/stack/rrc/CMakeLists.txt           |  2 +-
+ srsue/src/stack/rrc_nr/CMakeLists.txt        |  4 +--
+ srsue/src/stack/upper/CMakeLists.txt         |  2 +-
+ srsue/src/test/ttcn3/CMakeLists.txt          |  2 +-
+ 40 files changed, 65 insertions(+), 61 deletions(-)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d2654b270..5988df0ca 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -63,17 +63,17 @@ configure_file(
+ # Options
+ ########################################################################
+ option(ENABLE_SRSUE          "Build srsUE application"                  ON)
+-option(ENABLE_SRSENB         "Build srsENB application"                 ON)
+-option(ENABLE_SRSEPC         "Build srsEPC application"                 ON)
+-option(DISABLE_SIMD          "Disable SIMD instructions"                OFF)
+-option(AUTO_DETECT_ISA       "Autodetect supported ISA extensions"      ON)
+-
+-option(ENABLE_GUI            "Enable GUI (using srsGUI)"                ON)
+-option(ENABLE_RF_PLUGINS     "Enable RF plugins"                        ON)
+-option(ENABLE_UHD            "Enable UHD"                               ON)
+-option(ENABLE_BLADERF        "Enable BladeRF"                           ON)
+-option(ENABLE_SOAPYSDR       "Enable SoapySDR"                          ON)
+-option(ENABLE_SKIQ           "Enable Sidekiq SDK"                       ON)
++option(ENABLE_SRSENB         "Build srsENB application"                 OFF)
++option(ENABLE_SRSEPC         "Build srsEPC application"                 OFF)
++option(DISABLE_SIMD          "Disable SIMD instructions"                ON)
++option(AUTO_DETECT_ISA       "Autodetect supported ISA extensions"      OFF)
++
++option(ENABLE_GUI            "Enable GUI (using srsGUI)"                OFF)
++option(ENABLE_RF_PLUGINS     "Enable RF plugins"                        OFF)
++option(ENABLE_UHD            "Enable UHD"                               OFF)
++option(ENABLE_BLADERF        "Enable BladeRF"                           OFF)
++option(ENABLE_SOAPYSDR       "Enable SoapySDR"                          OFF)
++option(ENABLE_SKIQ           "Enable Sidekiq SDK"                       OFF)
+ option(ENABLE_ZEROMQ         "Enable ZeroMQ"                            ON)
+ option(ENABLE_HARDSIM        "Enable support for SIM cards"             ON)
+ 
+@@ -82,7 +82,7 @@ option(ENABLE_ZMQ_TEST       "Enable ZMQ based E2E tests"               OFF)
+ 
+ option(BUILD_STATIC          "Attempt to statically link external deps" OFF)
+ option(RPATH                 "Enable RPATH"                             OFF)
+-option(ENABLE_ASAN           "Enable gcc/clang address sanitizer"       OFF)
++option(ENABLE_ASAN           "Enable gcc/clang address sanitizer"       ON)
+ option(ENABLE_GCOV           "Enable gcov"                              OFF)
+ option(ENABLE_MSAN           "Enable clang memory sanitizer"            OFF)
+ option(ENABLE_TSAN           "Enable clang thread sanitizer"            OFF)
+@@ -260,9 +260,10 @@ endif(ENABLE_TIMEPROF)
+ if(BLADERF_FOUND OR UHD_FOUND OR SOAPYSDR_FOUND OR ZEROMQ_FOUND OR SKIQ_FOUND)
+   set(RF_FOUND TRUE CACHE INTERNAL "RF frontend found")
+ else(BLADERF_FOUND OR UHD_FOUND OR SOAPYSDR_FOUND OR ZEROMQ_FOUND OR SKIQ_FOUND)
+-  set(RF_FOUND FALSE CACHE INTERNAL "RF frontend found")
+-  add_definitions(-DDISABLE_RF)
++#  set(RF_FOUND FALSE CACHE INTERNAL "RF frontend found")
++#  add_definitions(-DDISABLE_RF)
+ endif(BLADERF_FOUND OR UHD_FOUND OR SOAPYSDR_FOUND OR ZEROMQ_FOUND OR SKIQ_FOUND)
++set(RF_FOUND TRUE CACHE INTERNAL "RF frontend found")
+ 
+ # Boost
+ if(BUILD_STATIC)
+@@ -414,6 +415,8 @@ ADD_C_COMPILER_FLAG_IF_AVAILABLE("-Werror=incompatible-pointer-types" HAVE_ERROR
+ 
+ if(CMAKE_C_COMPILER_ID MATCHES "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
+   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wno-comment -Wno-write-strings -Wno-unused-result -Wformat -Wmissing-field-initializers -Wtype-limits -std=c99 -fno-strict-aliasing -D_GNU_SOURCE")
++  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wno-array-bounds -Wno-vla-cxx-extension")
++  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-array-bounds -Wno-vla-cxx-extension")
+ 
+   ADD_C_COMPILER_FLAG_IF_AVAILABLE("-Wno-unused-but-set-variable" HAVE_WNO_UNUSED_BUT_SET_VARIABLE)
+   if(${CMAKE_BUILD_TYPE} STREQUAL "Debug")
+@@ -505,8 +508,9 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
+     # While RPATH is default, some systems (e.g. Ubuntu 18.04 and 20.04) use RUNPATH by default, which is non-transitive.
+     # Since ASAN intercepts dlopen(), by which it replaces the dynamic string token "$ORIGIN" to its own location,
+     # the RF plugins won't be found by "libsrsran_rf.so" when using ASAN + RUNPATH in the top-level executable.
+-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address -fno-omit-frame-pointer -Wl,--disable-new-dtags")
+-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address -fno-omit-frame-pointer -Wl,--disable-new-dtags")
++    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address -fno-sanitize=leak -fno-omit-frame-pointer")
++    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address -fno-sanitize=leak -fno-omit-frame-pointer")
++    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -fsanitize=address -fno-sanitize=leak -fno-omit-frame-pointer")
+   endif (ENABLE_ASAN)
+ 
+   if (ENABLE_TSAN)
+@@ -692,4 +696,4 @@ else(ENABLE_SRSEPC)
+   message(STATUS "srsEPC build disabled")
+ endif(ENABLE_SRSEPC)
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/CMakeLists.txt b/lib/CMakeLists.txt
+index b554470e4..062ac1487 100644
+--- a/lib/CMakeLists.txt
++++ b/lib/CMakeLists.txt
+@@ -24,7 +24,7 @@
+ add_subdirectory(src)
+ add_subdirectory(include)
+ add_subdirectory(examples)
+-add_subdirectory(test)
++# add_subdirectory(test)
+ 
+ ########################################################################
+ # Install library headers
+diff --git a/lib/examples/CMakeLists.txt b/lib/examples/CMakeLists.txt
+index d694af8bd..9e2b9d8b0 100644
+--- a/lib/examples/CMakeLists.txt
++++ b/lib/examples/CMakeLists.txt
+@@ -107,4 +107,4 @@ else(RF_FOUND)
+ endif(RF_FOUND)
+ 
+ # Add eNB/UE IQ test
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/common/CMakeLists.txt b/lib/src/common/CMakeLists.txt
+index 99200cf1e..d0e2ec82a 100644
+--- a/lib/src/common/CMakeLists.txt
++++ b/lib/src/common/CMakeLists.txt
+@@ -65,4 +65,4 @@ target_compile_definitions(srsran_common PRIVATE ${BACKWARD_DEFINITIONS})
+ 
+ install(TARGETS srsran_common DESTINATION ${LIBRARY_DIR} OPTIONAL)
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/mac/CMakeLists.txt b/lib/src/mac/CMakeLists.txt
+index 7edadbc75..364b60821 100644
+--- a/lib/src/mac/CMakeLists.txt
++++ b/lib/src/mac/CMakeLists.txt
+@@ -24,4 +24,4 @@ add_library(srsran_mac STATIC ${SOURCES})
+ target_link_libraries(srsran_mac srsran_common)
+ install(TARGETS srsran_mac DESTINATION ${LIBRARY_DIR} OPTIONAL)
+ 
+-add_subdirectory(test)
+\ No newline at end of file
++# add_subdirectory(test)
+\ No newline at end of file
+diff --git a/lib/src/phy/cfr/CMakeLists.txt b/lib/src/phy/cfr/CMakeLists.txt
+index 4a95237cd..b28ccd2b3 100644
+--- a/lib/src/phy/cfr/CMakeLists.txt
++++ b/lib/src/phy/cfr/CMakeLists.txt
+@@ -21,5 +21,5 @@
+ set(SRCS cfr.c)
+ add_library(srsran_cfr OBJECT ${SRCS})
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+ 
+diff --git a/lib/src/phy/ch_estimation/CMakeLists.txt b/lib/src/phy/ch_estimation/CMakeLists.txt
+index 5a90a1b3a..1669ccf39 100644
+--- a/lib/src/phy/ch_estimation/CMakeLists.txt
++++ b/lib/src/phy/ch_estimation/CMakeLists.txt
+@@ -20,4 +20,4 @@
+ 
+ file(GLOB SOURCES "*.c")
+ add_library(srsran_ch_estimation OBJECT ${SOURCES})
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/channel/CMakeLists.txt b/lib/src/phy/channel/CMakeLists.txt
+index dfabe47cf..a57affd66 100644
+--- a/lib/src/phy/channel/CMakeLists.txt
++++ b/lib/src/phy/channel/CMakeLists.txt
+@@ -21,4 +21,4 @@
+ file(GLOB SOURCES "*.c" "*.cc")
+ add_library(srsran_channel OBJECT ${SOURCES})
+ 
+-add_subdirectory(test)
+\ No newline at end of file
++# add_subdirectory(test)
+\ No newline at end of file
+diff --git a/lib/src/phy/common/CMakeLists.txt b/lib/src/phy/common/CMakeLists.txt
+index 084b21a40..361dddd07 100644
+--- a/lib/src/phy/common/CMakeLists.txt
++++ b/lib/src/phy/common/CMakeLists.txt
+@@ -21,4 +21,4 @@
+ set(SOURCES phy_common.c phy_common_sl.c  phy_common_nr.c sequence.c timestamp.c zc_sequence.c sliv.c)
+ add_library(srsran_phy_common OBJECT ${SOURCES})
+ 
+-add_subdirectory(test)
+\ No newline at end of file
++# add_subdirectory(test)
+\ No newline at end of file
+diff --git a/lib/src/phy/dft/CMakeLists.txt b/lib/src/phy/dft/CMakeLists.txt
+index 1d73d5366..350a0eeef 100644
+--- a/lib/src/phy/dft/CMakeLists.txt
++++ b/lib/src/phy/dft/CMakeLists.txt
+@@ -20,4 +20,4 @@
+ 
+ set(SRCS dft_fftw.c dft_precoding.c ofdm.c)
+ add_library(srsran_dft OBJECT ${SRCS})
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/fec/CMakeLists.txt b/lib/src/phy/fec/CMakeLists.txt
+index 7f1d3d1c1..8e615f1b8 100644
+--- a/lib/src/phy/fec/CMakeLists.txt
++++ b/lib/src/phy/fec/CMakeLists.txt
+@@ -27,7 +27,7 @@ add_subdirectory(block)
+ add_subdirectory(convolutional)
+ add_subdirectory(ldpc)
+ add_subdirectory(polar)
+-add_subdirectory(test)
++# add_subdirectory(test)
+ add_subdirectory(turbo)
+ 
+ add_library(srsran_fec OBJECT ${FEC_SOURCES})
+diff --git a/lib/src/phy/fec/block/CMakeLists.txt b/lib/src/phy/fec/block/CMakeLists.txt
+index 91317e9ae..f4f2fca12 100644
+--- a/lib/src/phy/fec/block/CMakeLists.txt
++++ b/lib/src/phy/fec/block/CMakeLists.txt
+@@ -22,4 +22,4 @@ set(FEC_SOURCES ${FEC_SOURCES}
+         block/block.c
+         PARENT_SCOPE)
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/fec/convolutional/CMakeLists.txt b/lib/src/phy/fec/convolutional/CMakeLists.txt
+index 7b5f07597..5ad7a099c 100644
+--- a/lib/src/phy/fec/convolutional/CMakeLists.txt
++++ b/lib/src/phy/fec/convolutional/CMakeLists.txt
+@@ -29,4 +29,4 @@ set(FEC_SOURCES ${FEC_SOURCES}
+         convolutional/viterbi37_sse.c
+         PARENT_SCOPE)
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/fec/ldpc/CMakeLists.txt b/lib/src/phy/fec/ldpc/CMakeLists.txt
+index c6a9e9ad6..725fb5fe4 100644
+--- a/lib/src/phy/fec/ldpc/CMakeLists.txt
++++ b/lib/src/phy/fec/ldpc/CMakeLists.txt
+@@ -51,4 +51,4 @@ set(FEC_SOURCES ${FEC_SOURCES} ${AVX2_SOURCES} ${AVX512_SOURCES}
+         ldpc/ldpc_rm.c
+         PARENT_SCOPE)
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/fec/polar/CMakeLists.txt b/lib/src/phy/fec/polar/CMakeLists.txt
+index 768d9d8fd..f08414a7e 100644
+--- a/lib/src/phy/fec/polar/CMakeLists.txt
++++ b/lib/src/phy/fec/polar/CMakeLists.txt
+@@ -41,4 +41,4 @@ set(FEC_SOURCES ${FEC_SOURCES} ${AVX2_SOURCES}
+         polar/polar_rm.c
+         PARENT_SCOPE)
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/fec/turbo/CMakeLists.txt b/lib/src/phy/fec/turbo/CMakeLists.txt
+index b95f55f2e..85292e2e5 100644
+--- a/lib/src/phy/fec/turbo/CMakeLists.txt
++++ b/lib/src/phy/fec/turbo/CMakeLists.txt
+@@ -29,4 +29,4 @@ set(FEC_SOURCES ${FEC_SOURCES}
+         turbo/turbodecoder_sse.c
+         PARENT_SCOPE)
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/mimo/CMakeLists.txt b/lib/src/phy/mimo/CMakeLists.txt
+index 8ee39beb5..1ba39ef6c 100644
+--- a/lib/src/phy/mimo/CMakeLists.txt
++++ b/lib/src/phy/mimo/CMakeLists.txt
+@@ -20,4 +20,4 @@
+ 
+ file(GLOB SOURCES "*.c")
+ add_library(srsran_mimo OBJECT ${SOURCES})
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/modem/CMakeLists.txt b/lib/src/phy/modem/CMakeLists.txt
+index 312855051..aff623710 100644
+--- a/lib/src/phy/modem/CMakeLists.txt
++++ b/lib/src/phy/modem/CMakeLists.txt
+@@ -20,4 +20,4 @@
+ 
+ file(GLOB SOURCES "*.c")
+ add_library(srsran_modem OBJECT ${SOURCES})
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/modem/demod_soft.c b/lib/src/phy/modem/demod_soft.c
+index 8004db3c6..86b22881a 100644
+--- a/lib/src/phy/modem/demod_soft.c
++++ b/lib/src/phy/modem/demod_soft.c
+@@ -745,8 +745,8 @@ void demod_64qam_lte_s(const cf_t* symbols, short* llr, int nsymbols)
+ 
+     llr[6 * i + 0] = -yre;
+     llr[6 * i + 1] = -yim;
+-    llr[6 * i + 2] = abs(yre) - 4 * SCALE_SHORT_CONV_QAM64 / sqrtf(42);
+-    llr[6 * i + 3] = abs(yim) - 4 * SCALE_SHORT_CONV_QAM64 / sqrtf(42);
++    llr[6 * i + 2] = fabs(yre) - 4 * SCALE_SHORT_CONV_QAM64 / sqrtf(42);
++    llr[6 * i + 3] = fabs(yim) - 4 * SCALE_SHORT_CONV_QAM64 / sqrtf(42);
+     llr[6 * i + 4] = abs(llr[6 * i + 2]) - 2 * SCALE_SHORT_CONV_QAM64 / sqrtf(42);
+     llr[6 * i + 5] = abs(llr[6 * i + 3]) - 2 * SCALE_SHORT_CONV_QAM64 / sqrtf(42);
+   }
+@@ -768,8 +768,8 @@ void demod_64qam_lte_b(const cf_t* symbols, int8_t* llr, int nsymbols)
+ 
+     llr[6 * i + 0] = -yre;
+     llr[6 * i + 1] = -yim;
+-    llr[6 * i + 2] = abs(yre) - 4 * SCALE_BYTE_CONV_QAM64 / sqrtf(42);
+-    llr[6 * i + 3] = abs(yim) - 4 * SCALE_BYTE_CONV_QAM64 / sqrtf(42);
++    llr[6 * i + 2] = fabs(yre) - 4 * SCALE_BYTE_CONV_QAM64 / sqrtf(42);
++    llr[6 * i + 3] = fabs(yim) - 4 * SCALE_BYTE_CONV_QAM64 / sqrtf(42);
+     llr[6 * i + 4] = abs(llr[6 * i + 2]) - 2 * SCALE_BYTE_CONV_QAM64 / sqrtf(42);
+     llr[6 * i + 5] = abs(llr[6 * i + 3]) - 2 * SCALE_BYTE_CONV_QAM64 / sqrtf(42);
+   }
+diff --git a/lib/src/phy/phch/CMakeLists.txt b/lib/src/phy/phch/CMakeLists.txt
+index ff708c673..ad77054b2 100644
+--- a/lib/src/phy/phch/CMakeLists.txt
++++ b/lib/src/phy/phch/CMakeLists.txt
+@@ -20,4 +20,4 @@
+ 
+ file(GLOB SOURCES "*.c")
+ add_library(srsran_phch OBJECT ${SOURCES})
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/resampling/CMakeLists.txt b/lib/src/phy/resampling/CMakeLists.txt
+index 0ab511ab4..fff8dbb55 100644
+--- a/lib/src/phy/resampling/CMakeLists.txt
++++ b/lib/src/phy/resampling/CMakeLists.txt
+@@ -20,4 +20,4 @@
+ 
+ file(GLOB SOURCES "*.c")
+ add_library(srsran_resampling OBJECT ${SOURCES})
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/scrambling/CMakeLists.txt b/lib/src/phy/scrambling/CMakeLists.txt
+index 4dea461f2..c00caecca 100644
+--- a/lib/src/phy/scrambling/CMakeLists.txt
++++ b/lib/src/phy/scrambling/CMakeLists.txt
+@@ -20,4 +20,4 @@
+ 
+ file(GLOB SOURCES "*.c")
+ add_library(srsran_scrambling OBJECT ${SOURCES})
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/sync/CMakeLists.txt b/lib/src/phy/sync/CMakeLists.txt
+index e5d95c30f..e1a312d26 100644
+--- a/lib/src/phy/sync/CMakeLists.txt
++++ b/lib/src/phy/sync/CMakeLists.txt
+@@ -20,4 +20,4 @@
+ 
+ file(GLOB SOURCES "*.c")
+ add_library(srsran_sync OBJECT ${SOURCES})
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/phy/sync/pss.c b/lib/src/phy/sync/pss.c
+index 02241fb6d..81815cf65 100644
+--- a/lib/src/phy/sync/pss.c
++++ b/lib/src/phy/sync/pss.c
+@@ -330,8 +330,8 @@ void srsran_pss_free(srsran_pss_t* q)
+ 
+ void srsran_pss_reset(srsran_pss_t* q)
+ {
+-  uint32_t buffer_size = q->fft_size + q->frame_size + 1;
+-  srsran_vec_f_zero(q->conv_output_avg, buffer_size);
++  // uint32_t buffer_size = q->fft_size + q->frame_size + 1;
++  // srsran_vec_f_zero(q->conv_output_avg, buffer_size);
+ }
+ 
+ /**
+diff --git a/lib/src/phy/ue/CMakeLists.txt b/lib/src/phy/ue/CMakeLists.txt
+index 1f01a4a51..7b21845cd 100644
+--- a/lib/src/phy/ue/CMakeLists.txt
++++ b/lib/src/phy/ue/CMakeLists.txt
+@@ -21,4 +21,4 @@
+ file(GLOB SOURCES "*.c")
+ add_library(srsran_ue OBJECT ${SOURCES})
+ 
+-add_subdirectory(test)
+\ No newline at end of file
++# add_subdirectory(test)
+\ No newline at end of file
+diff --git a/lib/src/phy/utils/CMakeLists.txt b/lib/src/phy/utils/CMakeLists.txt
+index 039170cd8..b4eed4a85 100644
+--- a/lib/src/phy/utils/CMakeLists.txt
++++ b/lib/src/phy/utils/CMakeLists.txt
+@@ -25,4 +25,4 @@ if(VOLK_FOUND)
+   set_target_properties(srsran_utils PROPERTIES COMPILE_DEFINITIONS "${VOLK_DEFINITIONS}")
+ endif(VOLK_FOUND)
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/lib/src/radio/CMakeLists.txt b/lib/src/radio/CMakeLists.txt
+index c8e214edf..00b841aae 100644
+--- a/lib/src/radio/CMakeLists.txt
++++ b/lib/src/radio/CMakeLists.txt
+@@ -24,4 +24,4 @@ if(RF_FOUND)
+   install(TARGETS srsran_radio DESTINATION ${LIBRARY_DIR} OPTIONAL)
+ endif(RF_FOUND)
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/srsenb/CMakeLists.txt b/srsenb/CMakeLists.txt
+index 95b8b663d..af7220722 100644
+--- a/srsenb/CMakeLists.txt
++++ b/srsenb/CMakeLists.txt
+@@ -47,7 +47,7 @@ link_directories(
+ # Add subdirectories
+ ########################################################################
+ add_subdirectory(src)
+-add_subdirectory(test)
++# add_subdirectory(test)
+ 
+ ########################################################################
+ # Default configuration files
+diff --git a/srsgnb/src/stack/mac/CMakeLists.txt b/srsgnb/src/stack/mac/CMakeLists.txt
+index 4505059ef..bde6e9428 100644
+--- a/srsgnb/src/stack/mac/CMakeLists.txt
++++ b/srsgnb/src/stack/mac/CMakeLists.txt
+@@ -41,4 +41,4 @@ add_library(srsgnb_mac STATIC ${SOURCES})
+ target_link_libraries(srsgnb_mac srsenb_mac_common srsran_mac rrc_nr_asn1)
+ include_directories(${PROJECT_SOURCE_DIR})
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/srsgnb/src/stack/ngap/CMakeLists.txt b/srsgnb/src/stack/ngap/CMakeLists.txt
+index d305ebcca..d14a9e6e1 100644
+--- a/srsgnb/src/stack/ngap/CMakeLists.txt
++++ b/srsgnb/src/stack/ngap/CMakeLists.txt
+@@ -21,5 +21,5 @@
+ set(SOURCES ngap.cc ngap_ue.cc ngap_ue_proc.cc ngap_ue_bearer_manager.cc)
+ add_library(srsgnb_ngap STATIC ${SOURCES})
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+ 
+diff --git a/srsgnb/src/stack/ric/CMakeLists.txt b/srsgnb/src/stack/ric/CMakeLists.txt
+index 0372a6a4b..1222edd34 100644
+--- a/srsgnb/src/stack/ric/CMakeLists.txt
++++ b/srsgnb/src/stack/ric/CMakeLists.txt
+@@ -22,4 +22,4 @@ set(SOURCES e2_agent.cc e2ap_ric_subscription.cc e2ap.cc e2sm_kpm_common.cc e2sm
+ add_library(srsgnb_ric STATIC ${SOURCES})
+ target_link_libraries(srsgnb_ric srsran_asn1 ric_e2)
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/srsgnb/src/stack/rrc/CMakeLists.txt b/srsgnb/src/stack/rrc/CMakeLists.txt
+index e0688615b..ba14e6a1c 100644
+--- a/srsgnb/src/stack/rrc/CMakeLists.txt
++++ b/srsgnb/src/stack/rrc/CMakeLists.txt
+@@ -28,4 +28,4 @@ target_link_libraries(srsgnb_rrc srsgnb_rrc_config_utils)
+ 
+ include_directories(${PROJECT_SOURCE_DIR})
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/srsue/src/CMakeLists.txt b/srsue/src/CMakeLists.txt
+index 7c0f99ed2..618043816 100644
+--- a/srsue/src/CMakeLists.txt
++++ b/srsue/src/CMakeLists.txt
+@@ -20,7 +20,7 @@
+ 
+ add_subdirectory(phy)
+ add_subdirectory(stack)
+-add_subdirectory(test)
++# add_subdirectory(test)
+ 
+ # Link libstdc++ and libgcc
+ if(BUILD_STATIC)
+diff --git a/srsue/src/phy/CMakeLists.txt b/srsue/src/phy/CMakeLists.txt
+index 6f99f7235..f74a3e4da 100644
+--- a/srsue/src/phy/CMakeLists.txt
++++ b/srsue/src/phy/CMakeLists.txt
+@@ -18,7 +18,7 @@
+ # and at http://www.gnu.org/licenses/.
+ #
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+ 
+ file(GLOB_RECURSE SOURCES "*.cc")
+ add_library(srsue_phy STATIC ${SOURCES})
+diff --git a/srsue/src/stack/mac/CMakeLists.txt b/srsue/src/stack/mac/CMakeLists.txt
+index 5c3c13f9e..ac9e28dfe 100644
+--- a/srsue/src/stack/mac/CMakeLists.txt
++++ b/srsue/src/stack/mac/CMakeLists.txt
+@@ -18,7 +18,7 @@
+ # and at http://www.gnu.org/licenses/.
+ #
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+ 
+ set(SOURCES demux.cc dl_harq.cc mac.cc mux.cc proc_bsr.cc proc_phr.cc proc_ra.cc proc_sr.cc ul_harq.cc)
+ add_library(srsue_mac STATIC ${SOURCES})
+diff --git a/srsue/src/stack/mac_nr/CMakeLists.txt b/srsue/src/stack/mac_nr/CMakeLists.txt
+index dbcfcf625..2f2282418 100644
+--- a/srsue/src/stack/mac_nr/CMakeLists.txt
++++ b/srsue/src/stack/mac_nr/CMakeLists.txt
+@@ -29,4 +29,4 @@ set(SOURCES mac_nr.cc
+ add_library(srsue_mac_nr STATIC ${SOURCES})
+ target_link_libraries(srsue_mac_nr srsue_mac_common srsran_mac)
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+diff --git a/srsue/src/stack/rrc/CMakeLists.txt b/srsue/src/stack/rrc/CMakeLists.txt
+index 61306a467..029709cc6 100644
+--- a/srsue/src/stack/rrc/CMakeLists.txt
++++ b/srsue/src/stack/rrc/CMakeLists.txt
+@@ -18,7 +18,7 @@
+ # and at http://www.gnu.org/licenses/.
+ #
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+ 
+ set(SOURCES rrc.cc rrc_procedures.cc rrc_meas.cc rrc_cell.cc rrc_rlf_report.cc phy_controller.cc)
+ add_library(srsue_rrc STATIC ${SOURCES})
+\ No newline at end of file
+diff --git a/srsue/src/stack/rrc_nr/CMakeLists.txt b/srsue/src/stack/rrc_nr/CMakeLists.txt
+index 5f0d532f0..53becff6b 100644
+--- a/srsue/src/stack/rrc_nr/CMakeLists.txt
++++ b/srsue/src/stack/rrc_nr/CMakeLists.txt
+@@ -18,7 +18,7 @@
+ # and at http://www.gnu.org/licenses/.
+ #
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+ 
+-set(SOURCES rrc_nr.cc rrc_nr_procedures.cc ../rrc/rrc_cell.cc)
++set(SOURCES rrc_nr.cc rrc_nr_procedures.cc ../rrc/rrc_cell.cc ../bip.cc)
+ add_library(srsue_rrc_nr STATIC ${SOURCES})
+\ No newline at end of file
+diff --git a/srsue/src/stack/upper/CMakeLists.txt b/srsue/src/stack/upper/CMakeLists.txt
+index 460404f4b..cb4c15214 100644
+--- a/srsue/src/stack/upper/CMakeLists.txt
++++ b/srsue/src/stack/upper/CMakeLists.txt
+@@ -18,7 +18,7 @@
+ # and at http://www.gnu.org/licenses/.
+ #
+ 
+-add_subdirectory(test)
++# add_subdirectory(test)
+ 
+ set(SOURCES nas.cc nas_emm_state.cc nas_idle_procedures.cc gw.cc usim_base.cc usim.cc tft_packet_filter.cc nas_base.cc nas_5g_procedures.cc nas_5g.cc nas_5gmm_state.cc sdap.cc)
+ 
+diff --git a/srsue/src/test/ttcn3/CMakeLists.txt b/srsue/src/test/ttcn3/CMakeLists.txt
+index 82842213a..1e94c31a2 100644
+--- a/srsue/src/test/ttcn3/CMakeLists.txt
++++ b/srsue/src/test/ttcn3/CMakeLists.txt
+@@ -19,4 +19,4 @@
+ #
+ 
+ add_subdirectory(src)
+-add_subdirectory(test)
++# add_subdirectory(test)
+-- 
+2.55.0
+

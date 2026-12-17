@@ -1,0 +1,10 @@
+*** DL-DCCH INJECTION ARMED *** 16 bytes, count=1, skip=0, match=<none, using skip>
+*** DL-DCCH INJECTION FIRED *** PDU #0: replaced 7 bytes with 16 crafted
+NRCOM: tgt plmn id:MNC: 0 3 15,MCC:0 0 1
+NRRC: NRIDL: check cell PLMN matched result 0
+1400700416: sbuf_1168_512, len = 26368, rdptr = 0xb00, wtptr = 0xb00, tick = 21209088
+sbuf_write
+[ASSERT] TXAS_SystemAssert Modem Assert: NRRC Task  PS CP assert in file nrcon_mcg.c line 3572 exp=TRUE == is_plmn_matched info=[]
+[ASSERT] Modem Assert Exception on core: 0
+[SCRATCH] 0000  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0010  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA

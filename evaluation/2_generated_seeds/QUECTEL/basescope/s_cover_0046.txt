@@ -1,0 +1,1 @@
+["RRC-DLInformationTransfer-MM-AuthenticationRequest0", "RRC-DLInformationTransfer-MM-SecurityModeCommand3", "WAIT-10s", "RRC-DLInformationTransfer-MM-DeRegistrationRequest2"]

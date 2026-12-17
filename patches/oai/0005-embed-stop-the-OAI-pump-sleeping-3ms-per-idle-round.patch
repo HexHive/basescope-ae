@@ -1,0 +1,108 @@
+From ae5973421632d57d2f13fafbd988cd8fae9cc385 Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Wed, 12 Aug 2026 10:02:48 +0200
+Subject: [PATCH 5/6] embed: stop the OAI pump sleeping 3ms per idle round
+
+oai_embed_pump_round called push_rrc_reply/rrc_nrue/nas_nrue unconditionally, and each
+ends in itti_receive_msg, which BLOCKS on a 1ms epoll_wait when its queue is empty.  So
+an idle round cost 3ms, and ue_embed::pump runs up to IDLE_ROUNDS (64) of them per
+injected message: ~192ms of pure sleeping per message, ~1.5s for an 8-symbol word.
+Measured per-exec cost was 1.63s against ueransim's 40ms -- OAI was not CPU-bound, it
+was waiting.
+
+Adds itti_queue_empty() (non-blocking, mirrors itti_poll_msg) and checks it first, so an
+idle round is three mutex operations instead of three 1ms sleeps.
+
+Also fixes a correctness bug in the same function: it returned false unconditionally, so
+pump()'s idle counter never reset and the loop ran exactly 64 rounds TOTAL -- a message
+cascade longer than 64 rounds was silently truncated.  It now reports whether anything
+was processed, so cascades run to completion and IDLE_ROUNDS bounds only the idle tail.
+
+Signed-off-by: dev <dev@local>
+---
+ common/utils/ocp_itti/intertask_interface.cpp | 12 ++++++++++
+ common/utils/ocp_itti/intertask_interface.h   |  2 ++
+ openair2/RRC/NR_UE/rrc_UE.c                   | 23 +++++++++++++++----
+ 3 files changed, 32 insertions(+), 5 deletions(-)
+
+diff --git a/common/utils/ocp_itti/intertask_interface.cpp b/common/utils/ocp_itti/intertask_interface.cpp
+index 8a3c2b41da..9522836afe 100644
+--- a/common/utils/ocp_itti/intertask_interface.cpp
++++ b/common/utils/ocp_itti/intertask_interface.cpp
+@@ -292,6 +292,18 @@ typedef struct timer_elm_s {
+     pthread_mutex_unlock (&t->queue_cond_lock);
+   }
+ 
++  // Embed/BaseSCOPE: is there anything to receive?  itti_receive_msg BLOCKS on a 1ms
++  // epoll_wait when its queue is empty, and the embed pump calls it for three tasks on
++  // every round -- 3ms of pure sleeping per idle round.  This lets the pump skip the
++  // blocking call entirely when there is nothing there.
++  bool itti_queue_empty(task_id_t task_id) {
++    task_list_t *t = tasks[task_id];
++    pthread_mutex_lock(&t->queue_cond_lock);
++    bool empty = t->message_queue.empty();
++    pthread_mutex_unlock(&t->queue_cond_lock);
++    return empty;
++  }
++
+   void itti_poll_msg(task_id_t task_id, MessageDef **received_msg) {
+     //reception of one message, non-blocking
+     task_list_t *t=tasks[task_id];
+diff --git a/common/utils/ocp_itti/intertask_interface.h b/common/utils/ocp_itti/intertask_interface.h
+index 2f2ad54174..e774bd78be 100644
+--- a/common/utils/ocp_itti/intertask_interface.h
++++ b/common/utils/ocp_itti/intertask_interface.h
+@@ -23,6 +23,7 @@
+ 
+ #ifndef INTERTASK_INTERFACE_H_
+ #define INTERTASK_INTERFACE_H_
++#include <stdbool.h>
+ #include <stdint.h>
+ #include <sys/epoll.h>
+ 
+@@ -472,6 +473,7 @@ void itti_receive_msg(task_id_t task_id, MessageDef **received_msg);
+   \param task_id Task ID of the receiving task
+   \param received_msg Pointer to the allocated message
+  **/
++bool itti_queue_empty(task_id_t task_id);
+ void itti_poll_msg(task_id_t task_id, MessageDef **received_msg);
+ 
+ /** \brief Start thread associated to the task
+diff --git a/openair2/RRC/NR_UE/rrc_UE.c b/openair2/RRC/NR_UE/rrc_UE.c
+index 8cdede5192..8acebccac5 100644
+--- a/openair2/RRC/NR_UE/rrc_UE.c
++++ b/openair2/RRC/NR_UE/rrc_UE.c
+@@ -2150,12 +2150,25 @@ void oai_dispatch_dl(int channel, const uint8_t *data, size_t len) {
+   dispatch_injected_msg(&msg);
+ }
+ 
+-/* Embed bridge: one cooperative pump turn (drain UL, run RRC + NAS). */
++/* Embed bridge: one cooperative pump turn (drain UL, run RRC + NAS).
++ *
++ * Each of these three ends in itti_receive_msg, which BLOCKS on a 1ms epoll_wait when its
++ * queue is empty -- so an idle round used to cost 3ms, and ue_embed::pump runs up to
++ * IDLE_ROUNDS (64) of them per injected message.  That is ~192ms of sleeping per message,
++ * which is most of OAI's ~1.6s per exec: it was not CPU-bound, it was waiting.
++ *
++ * Checking the queue first turns an idle round into three mutex operations.  Returning
++ * whether anything was actually processed also fixes a second bug: this used to return
++ * false unconditionally, so pump()'s idle counter never reset and the loop ran exactly 64
++ * rounds TOTAL -- a message cascade longer than that was silently truncated.  Now the
++ * counter resets on work, so cascades run to completion and 64 bounds only the idle tail.
++ */
+ bool oai_embed_pump_round(void) {
+-  push_rrc_reply(NULL);
+-  rrc_nrue(NULL);
+-  nas_nrue(NULL);
+-  return false; /* fixed-count pump: ue_embed::pump runs IDLE_ROUNDS turns */
++  bool did_work = false;
++  if (!itti_queue_empty(TASK_RLC_UE))   { push_rrc_reply(NULL); did_work = true; }
++  if (!itti_queue_empty(TASK_RRC_NRUE)) { rrc_nrue(NULL);       did_work = true; }
++  if (!itti_queue_empty(TASK_NAS_NRUE)) { nas_nrue(NULL);       did_work = true; }
++  return did_work;
+ }
+ 
+ /* Embed bridge: advance the UE timers by `ms` (WAIT-Ns).  nr_rrc_handle_timers ticks the RRC
+-- 
+2.55.0
+

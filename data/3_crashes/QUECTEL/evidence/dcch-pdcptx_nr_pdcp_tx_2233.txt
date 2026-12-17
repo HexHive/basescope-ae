@@ -1,0 +1,28 @@
+NRRC: set reportUplinkTxDirectCurrent 0!
+NRRC: send MSG_ID_NR_RRC_PDCP_TX_DATA_REQ
+NRRC: send MSG_ID_NR_RRC_PHY_PROTECT_SIG_REQ
+[NRPAL] transmission requestion from RRC for msg(=26).
+[NRPAL] send msg to tx queue(type=0).
+[NRPAL] is_private_queue_exist=1.
+[NRPAL] private queue info: queue_in=0, queue_out=0.
+[NRPAL][HW] alloc share memory for msg(=26)
+[NRPAL][HW] dynamic alloc share memory for NRPAL_MESSAGE_T.
+[NRPAL][HW] insert msg to queue, before insert, tx queue info: queue_in=7, queue_out=7.
+[NRPAL][HW] Trigger INT
+Emergency call for without USIM/SIM
+mngprs: pdp-deactivate-req:failed create trans(task_lid = 16777216)
+NRRC: send MSG_ID_NR_RRC_TO_NR_L2_TX_TRANSMIT_SDU_REQ
+NRCFG: nrcfg_get_dc_type=0
+PHYLTE_SCH
+SIMU increase: wrong Input parameters section ONE
+1400700416: sbuf_1168_512, len = 34816, rdptr = 0xb00, wtptr = 0xb00, tick = 22574848
+RRCD_NOTE : No place to store match info in trch mapping info!
+LING == transfer_entity_ptr->RB_Type info=[]
+[ASSERT] Modem Assert Exception on core: 0
+[SCRATCH] 0000  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0010  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0020  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0030  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[HEXDUMP ASSERT] 0000  88 00 00 00 06 00 00 00 00 00 00 00 ff ff ff ff  ................
+[HEXDUMP ASSERT] 0010  38 27 c5 91 02 00 00 00 94 04 60 8a 00 00 00 00  8'........`.....
+[HEXDUMP ASSERT] 0020  68 69 fc 8f 94 04 60 8a 00 00 00 00 00 00 00 00  hi....`.........

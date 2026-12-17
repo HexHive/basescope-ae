@@ -1,0 +1,194 @@
+====================================================================================================
+STATE-DEPENDENT TRIGGERABILITY -- UERANSIM findings x learned state machine
+====================================================================================================
+
+model         : evaluation/1_active_learning_results/UERANSIM/basescope/model_latest.dot
+  (no model fingerprint: this pass predates it, so whether the file at that
+   path is still the model it measured CANNOT BE TOLD from here)
+strip mode    : head
+image         : ueransim-unpatched-eap:latest   <-- NOT the target default
+s0 is not a fresh UE  : it is reached by RRC-MIBSIB1+RRC-Setup, so every MIN DIST below is
+                        counted FROM a camped, RRC-connected UE
+states walked : 102  (usable 101, dropped 1)
+  dropped     : s2(ABORT/ASan)
+distinct UE state vectors over the usable walks: 20
+  (101 model states end on 20 distinct probe vectors.  NOT a contradiction: the
+   learner separates states by observed TRANSITIONS ({0x1:2->1}), this fingerprint
+   records final VALUES, so two states reached by different paths can end alike.)
+
+  TRIGGERABLE   states in which the finding fired: the UE corrupted memory (ASan,
+                SEGV, an abort)
+  ALL STATES    states walked and usable -- the denominator
+  MIN DIST      fewest transitions from s0 to a state where it fired.  s0 itself is 0,
+                so 0 means no walk is needed at all.
+
+FINDING                                        TRIGGERABLE ALL STATES MIN DIST
+--------------------------------------------------------------------------------
+U10:10_invalid_args_for_read_octet_patched_no_          71        101        0  <-- fires as memory in 71 states, as intended: this image is NOT the patched build
+U3:3_integer_overflow_eap_code_patched_no_cras         101        101        0  <-- fires as memory in 101 states, as intended: this image is NOT the patched build
+U6:(no PoC in this directory)                       no PoC          -        -  <-- Unchecked EAP presence in NAS Messages (write-up only, merged upstream)
+U7:(no PoC in this directory)                       no PoC          -        -  <-- Unexpected missing SIB1 BarringInfo (write-up only, merged upstream)
+U8:(no PoC in this directory)                       no PoC          -        -  <-- Buffer overread parsing ConfigurationUpdateCommand (no PoC identified)
+--------------------------------------------------------------------------------
+The 3 row(s) marked `no PoC` are in the paper but have no reproducer here, so
+this tool cannot measure them either way -- their paper number came from
+somewhere else.  They are NOT zeros.
+
+ANS > TRIGGERABLE means the UE still processed the trigger in states where it did
+not fire.  The histograms below say what the UE actually did in each:
+  U10:10_invalid_args_for_read_octet_patched_no_crash        flagged 71, answered 101
+
+PER-FINDING STATE SETS
+
+  U10:10_invalid_args_for_read_octet_patched_no_crash   [Invalid arguments to read_octet (PATCHED build)]
+    fired  : 71/101   min 0 transitions from s0 (s0)
+             s0(d0) s1(d1) s3(d1) s4(d2) s5(d3) s6(d4) s7(d4) s8(d1) s9(d1) s10(d1) s11(d2) s12(d2) s13(d3) s14(d3) s15(d4) s16(d3) s17(d2) s18(d2) s19(d2) s20(d2) s21(d3) s22(d3) s23(d4) s24(d3) s26(d4) s28(d3) s29(d2) s30(d3) s32(d2) s33(d4) s34(d5) s35(d5) s36(d3) s37(d2) s38(d3) s40(d3) s41(d3) s43(d5) s44(d4) s48(d2) s49(d5) s50(d3) s51(d6) s55(d3) s56(d5) s57(d5) s58(d4) s59(d4) s60(d5) s62(d4) s63(d3) s64(d4) s65(d5) s66(d5) s67(d5) s70(d3) s71(d4) s72(d4) s73(d4) s74(d4) s76(d5) s77(d2) s80(d4) s81(d5) s82(d4) s84(d5) s85(d3) s88(d7) s90(d3) s100(d5) s101(d5)
+    quiet  : s25 s27 s31 s39 s42 s45 s46 s47 s52 s53 s54 s61 s68 s69 s75 s78 s79 s83 s86 s87 s89 s91 s92 s93 s94 s95 s96 s97 s98 s99
+    the UE's answer to the trigger:
+      36 states  RRC-SetupComplete-EMPTY + 5GMMStatus
+                 *s1 *s3 *s8 *s9 *s10 *s17 *s18 *s19 *s20 *s28 *s29 *s30 *s32 *s36 *s37 *s38 *s41 *s44 *s48 *s50 *s55 *s56 *s57 *s58 *s63 *s64 *s65 *s66 *s67 *s70 *s71
+      22 states  RRC-SetupComplete-MM-ServiceRequest
+                 *s14 *s15 *s23 *s24 s25 *s26 s27 s31 *s51 *s59 s69 s75 s78 *s81 *s85 s86 s91 s92 s93 s99 *s100 *s101
+      17 states  RRC-SetupComplete-EMPTY
+                 s39 s42 s45 s46 s52 s53 s54 s61 s68 s79 s83 s87 s94 s95 s96 s97 s98
+      11 states  RRC-SetupComplete-MM-ServiceRequest + RRC-SetupRequest
+                 *s12 *s16 *s22 *s34 *s35 *s43 *s60 *s62 *s80 *s82 *s84
+       5 states  RRC-SetupComplete-MM-ServiceRequest + RRC-SetupRequest + ULNASTransport-SM-PDUSe
+                 *s4 *s7 *s13 *s40 *s49
+       4 states  RRC-SetupComplete-MM-ServiceRequest + ULNASTransport-SM-PDUSessionEstablishmentR
+                 *s5 *s6 *s33 *s73
+       2 states  RRC-SetupComplete-EMPTY + 5GMMStatus + ULNASTransport-SM-PDUSessionEstablishment
+                 *s11 *s90
+       2 states  RRC-SetupComplete-EMPTY + ULNASTransport-SM-PDUSessionEstablishmentRequest
+                 s47 s89
+       1 states  RRC-SetupComplete-EMPTY + 5GMMStatus + RegistrationComplete + ULNASTransport-SM-
+                 *s0
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + 5GMMStatus
+                 *s21
+
+  U3:3_integer_overflow_eap_code_patched_no_crash   [Integer overflow parsing AuthenticationRequest (PATCHED build)]
+    fired  : 101/101   min 0 transitions from s0 (s0)
+             s0(d0) s1(d1) s3(d1) s4(d2) s5(d3) s6(d4) s7(d4) s8(d1) s9(d1) s10(d1) s11(d2) s12(d2) s13(d3) s14(d3) s15(d4) s16(d3) s17(d2) s18(d2) s19(d2) s20(d2) s21(d3) s22(d3) s23(d4) s24(d3) s25(d4) s26(d4) s27(d5) s28(d3) s29(d2) s30(d3) s31(d5) s32(d2) s33(d4) s34(d5) s35(d5) s36(d3) s37(d2) s38(d3) s39(d4) s40(d3) s41(d3) s42(d5) s43(d5) s44(d4) s45(d3) s46(d4) s47(d5) s48(d2) s49(d5) s50(d3) s51(d6) s52(d4) s53(d5) s54(d5) s55(d3) s56(d5) s57(d5) s58(d4) s59(d4) s60(d5) s61(d4) s62(d4) s63(d3) s64(d4) s65(d5) s66(d5) s67(d5) s68(d5) s69(d5) s70(d3) s71(d4) s72(d4) s73(d4) s74(d4) s75(d5) s76(d5) s77(d2) s78(d6) s79(d5) s80(d4) s81(d5) s82(d4) s83(d5) s84(d5) s85(d3) s86(d6) s87(d6) s88(d7) s89(d4) s90(d3) s91(d6) s92(d7) s93(d6) s94(d6) s95(d5) s96(d6) s97(d7) s98(d8) s99(d8) s100(d5) s101(d5)
+    quiet  : -
+    the UE's answer to the trigger:
+      101 states  (no answer)
+                 *s0 *s1 *s3 *s4 *s5 *s6 *s7 *s8 *s9 *s10 *s11 *s12 *s13 *s14 *s15 *s16 *s17 *s18 *s19 *s20 *s21 *s22 *s23 *s24 *s25 *s26 *s27 *s28 *s29 *s30 *s31 *s32
+
+MINIMUM TRANSITIONS FROM s0 TO A FIRING STATE
+  U10:10_invalid_args_for_read_octet_patch        0
+  U3:3_integer_overflow_eap_code_patched_n        0
+
+BY WALK DEPTH -- firing cells / cells, over the 0 findings expected to fire (2 PATCHED excluded)
+  depth 0       0/0      -
+  depth 1       0/0      -
+  depth 2       0/0      -
+  depth 3       0/0      -
+  depth 4       0/0      -
+  depth 5       0/0      -
+  depth 6       0/0      -
+  depth 7       0/0      -
+  depth 8       0/0      -
+
+PER-STATE COUNTS (how many findings does this state expose?)
+  s0     d0   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s1     d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s3     d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s4     d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s5     d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s6     d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s7     d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s8     d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s9     d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s10    d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s11    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s12    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s13    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s14    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s15    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s16    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s17    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s18    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s19    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s20    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s21    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s22    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s23    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s24    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s25    d4   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s26    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s27    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s28    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s29    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s30    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s31    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s32    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s33    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s34    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s35    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s36    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s37    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s38    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s39    d4   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s40    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s41    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s42    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s43    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s44    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s45    d3   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s46    d4   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s47    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s48    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s49    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s50    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s51    d6   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s52    d4   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s53    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s54    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s55    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s56    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s57    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s58    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s59    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s60    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s61    d4   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s62    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s63    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s64    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s65    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s66    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s67    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s68    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s69    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s70    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s71    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s72    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s73    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s74    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s75    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s76    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s77    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s78    d6   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s79    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s80    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s81    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s82    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s83    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s84    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s85    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s86    d6   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s87    d6   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s88    d7   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s89    d4   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s90    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s91    d6   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s92    d7   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s93    d6   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s94    d6   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s95    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s96    d6   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s97    d7   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s98    d8   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s99    d8   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s100   d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s101   d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+

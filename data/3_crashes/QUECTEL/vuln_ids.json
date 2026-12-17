@@ -1,0 +1,46 @@
+{
+  "_README": [
+    "VULN_MAPPING.md, in a form a script can read.  That file is the AUTHORITY and this one is",
+    "derived from it; if they disagree, VULN_MAPPING.md is right and this needs fixing.",
+    "",
+    "KEYED ON ROOT CAUSE, not on vector name, for the same reason VULN_MAPPING.md is: several",
+    "vectors share one defect and the paper counts defects.  A consumer maps a vector to its ID",
+    "through craft.Vector.site, so a NEW vector at a known sink inherits the right ID with no",
+    "edit here -- which is the failure mode a vector->ID table would have.",
+    "",
+    "`section` is the section of VULN_MAPPING.md the root cause lives in:",
+    "  A  in the paper, reproduced over the air        (X2-X13)",
+    "  B  in the paper, NOT reproduced over the air    (X1)",
+    "  C  crashes in the emulator, NOT in the paper    (no paper ID)",
+    "  D  not eligible: no crash, or no PoC            (no paper ID)"
+  ],
+
+  "by_root_cause": {
+    "nrsib_build_broadcast_info":            {"paper": "X1",  "section": "B", "desc": "SIB1 SchedulingInfoList, global array OOB write"},
+    "FUN_901b968c":                          {"paper": "X2",  "section": "A", "desc": "unbounded uPER bit reader, no bounds test"},
+    "osa_mem_cpy":                           {"paper": "X3",  "section": "A", "desc": "unchecked EAP-Message length -> NULL memcpy"},
+    "nrcon_mcg.c:3659":                      {"paper": "X4",  "section": "A", "desc": "oversized NAS container in RRC Reconfiguration"},
+    "ngmm_cag_info_dealloc":                 {"paper": "X5",  "section": "A", "desc": "CAG descriptor teardown on rejected DeregistrationRequest"},
+    "nr_hal.c:1278":                         {"paper": "X6",  "section": "A", "desc": "unvalidated PDU field in RRC SecurityModeCommand"},
+    "nrrc_connctrl.c:1611":                  {"paper": "X7",  "section": "A", "desc": "unhandled connection state in RRC Release"},
+    "nr_sec_al.c:354":                       {"paper": "X8",  "section": "A", "desc": "underflowing output length in DLInformationTransfer"},
+    "nr_pdcp_tx.c:2233":                     {"paper": "X9",  "section": "A", "desc": "SRB1 re-typed as a data bearer"},
+    "nrrc_send_counter_check_response":      {"paper": "X10", "section": "A", "desc": "overflowing count list in RRC CounterCheck"},
+    "ngmm_odac_defs_per_plmn_struct_unpack": {"paper": "X11", "section": "A", "desc": "unbounded access category loops in ConfigUpdateCmd"},
+    "nrcon_mcg.c:3572":                      {"paper": "X12", "section": "A", "desc": "non-matching PLMN in SIB1 within RRC Reconfiguration"},
+    "mm_set_regn_stat_ext_ecc_info":         {"paper": "X13", "section": "A", "desc": "unchecked sub-services length in the 0x7A Extended Emergency Number List of RegistrationAccept"},
+
+    "nrrc_connctrl.c:2705":                  {"paper": null, "section": "C", "desc": "OTA negative: cell_list_number=1 on a real cell"},
+    "_SEC_HAL_GetAlgoFromKeyHandle":         {"paper": null, "section": "C", "desc": "OTA negative: algo always in {0,2,8} (sec_hal_nr.c:193)"},
+    "nr_pdcp_tx.c:2230":                     {"paper": null, "section": "C", "desc": "OTA negative: TX_EntityIndex=1 is valid on hardware"},
+    "FUN_901b96e2":                          {"paper": null, "section": "C", "desc": "checked bit reader, guard computes the wrong limit; BCCH delivery blocked"},
+    "osa_mem_free":                          {"paper": null, "section": "C", "desc": "bad free from the same OOB parse; BCCH delivery blocked"},
+    "nrrc_decode_air_msg.c:3199":            {"paper": null, "section": "C", "desc": "unprobed OTA"},
+    "nrcfg.c:8176":                          {"paper": null, "section": "C", "desc": "unprobed OTA"},
+    "FUN_901b9bb8":                          {"paper": null, "section": "C", "desc": "uPER open-type skip; OTA-lethal but not separable from X2 by faulting PC"},
+
+    "FUN_8fc331ca":                          {"paper": null, "section": "D", "desc": "band-combo drain loops, up to 175 OOB writes, NON-FAULTING"},
+    "FUN_902a794c":                          {"paper": null, "section": "D", "desc": "EAP-Message TLV-E over-read, NON-FAULTING, not an infoleak"},
+    "fatal_threadx_uninit":                  {"paper": null, "section": "D", "desc": "allocator exhaustion, not input-deterministic; a NON-FINDING kept as a control"}
+  }
+}

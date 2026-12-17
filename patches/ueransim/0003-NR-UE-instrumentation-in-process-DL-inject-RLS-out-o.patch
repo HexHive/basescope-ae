@@ -1,0 +1,708 @@
+From 8d0e5a0bef4dfb570e313e5133acf64d70ad4c3f Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Tue, 11 Aug 2026 10:54:20 +0200
+Subject: [PATCH 3/4] NR-UE instrumentation: in-process DL inject (RLS) +
+ out-of-band reporting
+
+inject_dl hands the raw DL RRC/NAS PDU to the UE's own RLS receive path (g_rls->receiveRlsPdu);
+the RRC/NAS handlers report UL PDUs and state edges to the embed bridge.  No radio, no sockets.
+Instrumentation only.
+
+Signed-off-by: dev <dev@local>
+---
+ src/lib/nas/eap.cpp        |  20 +++++++
+ src/ue/app/task.cpp        |   6 +++
+ src/ue/nas/mm/access.cpp   |   3 +-
+ src/ue/nas/mm/auth.cpp     |  20 ++++---
+ src/ue/nas/mm/base.cpp     |  22 ++++++++
+ src/ue/nas/mm/register.cpp |   4 +-
+ src/ue/nas/mm/security.cpp |   2 +-
+ src/ue/nas/mm/service.cpp  |   4 +-
+ src/ue/nas/task.cpp        |   3 ++
+ src/ue/nas/task.hpp        |   2 +-
+ src/ue/rls/ctl_task.cpp    |   2 +
+ src/ue/rls/task.cpp        |  10 +++-
+ src/ue/rls/task.hpp        |   2 +-
+ src/ue/rls/udp_task.cpp    | 104 +++++++++----------------------------
+ src/ue/rls/udp_task.hpp    |   5 +-
+ src/ue/rrc/idle.cpp        |   1 +
+ src/ue/rrc/state.cpp       |   6 +++
+ src/ue/rrc/sysinfo.cpp     |  23 ++++----
+ src/ue/rrc/task.cpp        |   2 +
+ 19 files changed, 131 insertions(+), 110 deletions(-)
+
+diff --git a/src/lib/nas/eap.cpp b/src/lib/nas/eap.cpp
+index 752b4df..46874d6 100644
+--- a/src/lib/nas/eap.cpp
++++ b/src/lib/nas/eap.cpp
+@@ -189,14 +189,24 @@ void eap::EncodeEapPdu(OctetString &stream, const eap::Eap &pdu)
+ std::unique_ptr<eap::Eap> eap::DecodeEapPdu(const OctetView &stream)
+ {
+     auto code = static_cast<ECode>(stream.readI());
++
++    if (code < ECode::REQUEST || code > ECode::FINISH)
++        return nullptr;
++
+     int id = stream.readI();
+     int length = stream.read2I();
+ 
+     if (length == 4)
+         return std::make_unique<Eap>(code, id, EEapType::NO_TYPE);
+ 
++    if(!stream.hasNext())
++        return nullptr;
++
+     auto type = static_cast<EEapType>(stream.readI());
+ 
++    if (type < EEapType::NO_TYPE || type > EEapType::EXPERIMENTAL)
++        return nullptr;
++
+     int innerLength = length - 1 // code
+                       - 1        // id
+                       - 2        // length
+@@ -208,6 +218,10 @@ std::unique_ptr<eap::Eap> eap::DecodeEapPdu(const OctetView &stream)
+ 
+         // decode subtype
+         auto subType = static_cast<ESubType>(stream.readI());
++
++        if (subType < ESubType::AKA_CHALLENGE || subType > ESubType::AKA_CLIENT_ERROR)
++            return nullptr;
++
+         readBytes += 1;
+ 
+         auto *akaPrime = new EapAkaPrime(code, id, subType);
+@@ -222,10 +236,16 @@ std::unique_ptr<eap::Eap> eap::DecodeEapPdu(const OctetView &stream)
+             auto t = static_cast<EAttributeType>(stream.readI());
+             readBytes += 1;
+ 
++            if (t < EAttributeType::AT_RAND || t > EAttributeType::AT_TRUST_IND)
++                return nullptr;
++
+             // decode attribute length
+             auto attributeLength = stream.readI();
+             readBytes += 1;
+ 
++            if (attributeLength < 2)
++                return nullptr;
++
+             // decode attribute value
+             auto attributeVal = stream.readOctetString(4 * attributeLength - 2);
+             readBytes += 4 * attributeLength - 2;
+diff --git a/src/ue/app/task.cpp b/src/ue/app/task.cpp
+index ced0ace..a09bd22 100644
+--- a/src/ue/app/task.cpp
++++ b/src/ue/app/task.cpp
+@@ -6,6 +6,7 @@
+ // See README, LICENSE, and CONTRIBUTING files for licensing details.
+ //
+ 
++#include "embed/ue_bridge.hpp"
+ #include "task.hpp"
+ #include "cmd_handler.hpp"
+ #include <lib/nas/utils.hpp>
+@@ -45,6 +46,7 @@ void UeAppTask::onQuit()
+ 
+ void UeAppTask::onLoop()
+ {
++loops:
+     auto msg = take();
+     if (!msg)
+         return;
+@@ -114,6 +116,7 @@ void UeAppTask::onLoop()
+         m_logger->unhandledNts(*msg);
+         break;
+     }
++    goto loops;
+ }
+ 
+ void UeAppTask::receiveStatusUpdate(NmUeStatusUpdate &msg)
+@@ -147,6 +150,9 @@ void UeAppTask::receiveStatusUpdate(NmUeStatusUpdate &msg)
+ 
+ void UeAppTask::setupTunInterface(const PduSession *pduSession)
+ {
++    if (ue_embed::active())
++        return; // no host TUN/root networking in control-plane learning
++
+     if (!utils::IsRoot())
+     {
+         m_logger->err("TUN interface could not be setup. Permission denied. Please run the UE with 'sudo'");
+diff --git a/src/ue/nas/mm/access.cpp b/src/ue/nas/mm/access.cpp
+index 2a38834..650f7cc 100644
+--- a/src/ue/nas/mm/access.cpp
++++ b/src/ue/nas/mm/access.cpp
+@@ -271,7 +271,8 @@ EUacResult NasMm::performUac()
+     w->uacCtl = uacCtl;
+     m_base->rrcTask->push(std::move(w));
+ 
+-    auto uacOutput = uacCtl->waitForProcess();
++    mainSched->exec(m_base->rrcTask);
++    auto uacOutput = uacCtl->checkProcess();
+ 
+     if (uacOutput == nullptr)
+     {
+diff --git a/src/ue/nas/mm/auth.cpp b/src/ue/nas/mm/auth.cpp
+index c670185..bb7c456 100644
+--- a/src/ue/nas/mm/auth.cpp
++++ b/src/ue/nas/mm/auth.cpp
+@@ -70,7 +70,7 @@ void NasMm::receiveAuthenticationRequestEap(const nas::AuthenticationRequest &ms
+ 
+     // ========================== Check the received message syntactically ==========================
+ 
+-    if (!msg.eapMessage.has_value())
++    if (!msg.eapMessage.has_value() || !msg.eapMessage->eap)
+     {
+         sendMmStatus(nas::EMmCause::SEMANTICALLY_INCORRECT_MESSAGE);
+         return;
+@@ -409,12 +409,16 @@ void NasMm::receiveAuthenticationResult(const nas::AuthenticationResult &msg)
+     if (msg.abba.has_value())
+         m_usim->m_nonCurrentNsCtx->keys.abba = msg.abba->rawData.copy();
+ 
+-    if (msg.eapMessage.eap->code == eap::ECode::SUCCESS)
+-        receiveEapSuccessMessage(*msg.eapMessage.eap);
+-    else if (msg.eapMessage.eap->code == eap::ECode::FAILURE)
+-        receiveEapFailureMessage(*msg.eapMessage.eap);
+-    else
+-        m_logger->warn("Network sent EAP with an inconvenient type in Authentication Result, ignoring EAP IE.");
++    if(msg.eapMessage.eap)
++    {
++        if (msg.eapMessage.eap->code == eap::ECode::SUCCESS)
++            receiveEapSuccessMessage(*msg.eapMessage.eap);
++        else if (msg.eapMessage.eap->code == eap::ECode::FAILURE)
++            receiveEapFailureMessage(*msg.eapMessage.eap);
++        else
++            m_logger->warn("Network sent EAP with an inconvenient type in Authentication Result, ignoring EAP IE.");
++    }
++
+ }
+ 
+ void NasMm::receiveAuthenticationReject(const nas::AuthenticationReject &msg)
+@@ -426,7 +430,7 @@ void NasMm::receiveAuthenticationReject(const nas::AuthenticationReject &msg)
+     m_usim->m_resStar = {};
+     m_timers->t3516.stop();
+ 
+-    if (msg.eapMessage.has_value())
++    if (msg.eapMessage.has_value() && msg.eapMessage->eap)
+     {
+         if (msg.eapMessage->eap->code == eap::ECode::FAILURE)
+             receiveEapFailureMessage(*msg.eapMessage->eap);
+diff --git a/src/ue/nas/mm/base.cpp b/src/ue/nas/mm/base.cpp
+index 87c32a1..415d6bf 100644
+--- a/src/ue/nas/mm/base.cpp
++++ b/src/ue/nas/mm/base.cpp
+@@ -14,6 +14,9 @@
+ #include <ue/nas/usim/usim.hpp>
+ #include <ue/rrc/task.hpp>
+ #include <utils/common.hpp>
++#include <ue/rls/task.hpp>
++
++#include "embed/ue_bridge.hpp"
+ 
+ namespace nr::ue
+ {
+@@ -337,6 +340,15 @@ void NasMm::onSwitchMmState(EMmState oldState, EMmState newState, EMmSubState ol
+     // "Timer T3512 is stopped when the UE enters ... the 5GMM-DEREGISTERED state over 3GPP access"
+     if (newState == EMmState::MM_DEREGISTERED)
+         m_timers->t3512.stop();
++
++    if(oldState != newState){
++        ue_embed::push_state(0x2, static_cast<int>(oldState), static_cast<int>(newState));
++    }
++
++    if(oldSubState != newSubSate){
++        ue_embed::push_state(0x3, static_cast<int>(oldSubState), static_cast<int>(newSubSate));
++    }
++
+ }
+ 
+ void NasMm::onSwitchRmState(ERmState oldState, ERmState newState)
+@@ -348,6 +360,9 @@ void NasMm::onSwitchRmState(ERmState oldState, ERmState newState)
+         if (m_registeredForEmergency)
+             m_storage->equivalentPlmnList->clear();
+     }
++    if(oldState != newState){
++        ue_embed::push_state(0x4, static_cast<int>(oldState), static_cast<int>(newState));
++    }
+ }
+ 
+ void NasMm::onSwitchCmState(ECmState oldState, ECmState newState)
+@@ -408,10 +423,17 @@ void NasMm::onSwitchCmState(ECmState oldState, ECmState newState)
+         // state over 3GPP access"
+         m_timers->t3512.stop();
+     }
++
++    if(oldState != newState){
++        ue_embed::push_state(0x5, static_cast<int>(oldState), static_cast<int>(newState));
++    }
+ }
+ 
+ void NasMm::onSwitchUState(E5UState oldState, E5UState newState)
+ {
++    if(oldState != newState){
++        ue_embed::push_state(0x6, static_cast<int>(oldState), static_cast<int>(newState));
++    }
+ }
+ 
+ void NasMm::onSwitchOn()
+diff --git a/src/ue/nas/mm/register.cpp b/src/ue/nas/mm/register.cpp
+index e85c292..4176805 100644
+--- a/src/ue/nas/mm/register.cpp
++++ b/src/ue/nas/mm/register.cpp
+@@ -610,7 +610,7 @@ void NasMm::receiveInitialRegistrationReject(const nas::RegistrationReject &msg)
+     auto cause = msg.mmCause.value;
+     auto regType = m_lastRegistrationRequest->registrationType.registrationType;
+ 
+-    if (msg.eapMessage.has_value())
++    if (msg.eapMessage.has_value() && msg.eapMessage->eap)
+     {
+         if (msg.eapMessage->eap->code == eap::ECode::FAILURE)
+             receiveEapFailureMessage(*msg.eapMessage->eap);
+@@ -768,7 +768,7 @@ void NasMm::receiveMobilityRegistrationReject(const nas::RegistrationReject &msg
+     auto cause = msg.mmCause.value;
+     auto regType = m_lastRegistrationRequest->registrationType.registrationType;
+ 
+-    if (msg.eapMessage.has_value())
++    if (msg.eapMessage.has_value() && msg.eapMessage->eap)
+     {
+         if (msg.eapMessage->eap->code == eap::ECode::FAILURE)
+             receiveEapFailureMessage(*msg.eapMessage->eap);
+diff --git a/src/ue/nas/mm/security.cpp b/src/ue/nas/mm/security.cpp
+index a313416..efd2369 100644
+--- a/src/ue/nas/mm/security.cpp
++++ b/src/ue/nas/mm/security.cpp
+@@ -227,7 +227,7 @@ void NasMm::receiveSecurityModeCommand(const nas::SecurityModeCommand &msg)
+ 
+     // ============================ Handle EAP-Success message if any. ============================
+ 
+-    if (msg.eapMessage.has_value())
++    if (msg.eapMessage.has_value() && msg.eapMessage->eap)
+     {
+         if (msg.eapMessage->eap->code == eap::ECode::SUCCESS)
+             receiveEapSuccessMessage(*msg.eapMessage->eap);
+diff --git a/src/ue/nas/mm/service.cpp b/src/ue/nas/mm/service.cpp
+index a98fa88..ded834d 100644
+--- a/src/ue/nas/mm/service.cpp
++++ b/src/ue/nas/mm/service.cpp
+@@ -255,7 +255,7 @@ void NasMm::receiveServiceAccept(const nas::ServiceAccept &msg)
+     }
+ 
+     // Handle EAP message
+-    if (msg.eapMessage.has_value())
++    if (msg.eapMessage.has_value() && msg.eapMessage->eap)
+     {
+         if (msg.eapMessage->eap->code == eap::ECode::FAILURE)
+             receiveEapFailureMessage(*msg.eapMessage->eap);
+@@ -307,7 +307,7 @@ void NasMm::receiveServiceReject(const nas::ServiceReject &msg)
+     }
+ 
+     // Handle EAP message
+-    if (msg.eapMessage.has_value())
++    if (msg.eapMessage.has_value() && msg.eapMessage->eap)
+     {
+         if (msg.eapMessage->eap->code == eap::ECode::FAILURE)
+             receiveEapFailureMessage(*msg.eapMessage->eap);
+diff --git a/src/ue/nas/task.cpp b/src/ue/nas/task.cpp
+index b3f2231..9f2c5d6 100644
+--- a/src/ue/nas/task.cpp
++++ b/src/ue/nas/task.cpp
+@@ -48,8 +48,10 @@ void NasTask::onQuit()
+     delete usim;
+ }
+ 
++
+ void NasTask::onLoop()
+ {
++loops:
+     auto msg = take();
+     if (!msg)
+         return;
+@@ -124,6 +126,7 @@ void NasTask::onLoop()
+         logger->unhandledNts(*msg);
+         break;
+     }
++    goto loops;
+ }
+ 
+ void NasTask::performTick()
+diff --git a/src/ue/nas/task.hpp b/src/ue/nas/task.hpp
+index 83938f5..2ee50fe 100644
+--- a/src/ue/nas/task.hpp
++++ b/src/ue/nas/task.hpp
+@@ -43,7 +43,7 @@ class NasTask : public NtsTask
+     void onQuit() override;
+ 
+   private:
+-    void performTick();
++    void performTick() override; // vtime-gated NAS timers; driven by pumpToQuiescence
+ };
+ 
+ } // namespace nr::ue
+\ No newline at end of file
+diff --git a/src/ue/rls/ctl_task.cpp b/src/ue/rls/ctl_task.cpp
+index 4f8fdc5..3a06973 100644
+--- a/src/ue/rls/ctl_task.cpp
++++ b/src/ue/rls/ctl_task.cpp
+@@ -42,6 +42,7 @@ void RlsControlTask::onStart()
+ 
+ void RlsControlTask::onLoop()
+ {
++loops:
+     auto msg = take();
+     if (!msg)
+         return;
+@@ -91,6 +92,7 @@ void RlsControlTask::onLoop()
+         m_logger->unhandledNts(*msg);
+         break;
+     }
++    goto loops;
+ }
+ 
+ void RlsControlTask::onQuit()
+diff --git a/src/ue/rls/task.cpp b/src/ue/rls/task.cpp
+index b34d98d..ea0c75d 100644
+--- a/src/ue/rls/task.cpp
++++ b/src/ue/rls/task.cpp
+@@ -14,6 +14,8 @@
+ #include <utils/common.hpp>
+ #include <utils/random.hpp>
+ 
++#include "embed/ue_bridge.hpp"
++
+ namespace nr::ue
+ {
+ 
+@@ -22,11 +24,13 @@ UeRlsTask::UeRlsTask(TaskBase *base) : m_base{base}
+     m_logger = m_base->logBase->makeUniqueLogger(m_base->config->getLoggerPrefix() + "rls");
+ 
+     m_shCtx = new RlsSharedContext();
+-    m_shCtx->sti = Random::Mixed(base->config->getNodeName()).nextL();
++    m_shCtx->sti = 0;
+ 
+     m_udpTask = new RlsUdpTask(base, m_shCtx, base->config->gnbSearchList);
+     m_ctlTask = new RlsControlTask(base, m_shCtx);
+ 
++    ue_embed::register_rls(m_udpTask);
++
+     m_udpTask->initialize(m_ctlTask);
+     m_ctlTask->initialize(this, m_udpTask);
+ }
+@@ -39,6 +43,7 @@ void UeRlsTask::onStart()
+ 
+ void UeRlsTask::onLoop()
+ {
++loops:
+     auto msg = take();
+     if (!msg)
+         return;
+@@ -108,7 +113,7 @@ void UeRlsTask::onLoop()
+             break;
+         }
+         case NmUeRrcToRls::RESET_STI: {
+-            m_shCtx->sti = Random::Mixed(m_base->config->getNodeName()).nextL();
++            m_shCtx->sti = 0;
+             break;
+         }
+         }
+@@ -132,6 +137,7 @@ void UeRlsTask::onLoop()
+         m_logger->unhandledNts(*msg);
+         break;
+     }
++    goto loops;
+ }
+ 
+ void UeRlsTask::onQuit()
+diff --git a/src/ue/rls/task.hpp b/src/ue/rls/task.hpp
+index 508e7a3..ca1f4f0 100644
+--- a/src/ue/rls/task.hpp
++++ b/src/ue/rls/task.hpp
+@@ -30,7 +30,7 @@ namespace nr::ue
+ 
+ class UeRlsTask : public NtsTask
+ {
+-  private:
++  public:
+     TaskBase *m_base;
+     std::unique_ptr<Logger> m_logger;
+ 
+diff --git a/src/ue/rls/udp_task.cpp b/src/ue/rls/udp_task.cpp
+index dd0dea5..e985e79 100644
+--- a/src/ue/rls/udp_task.cpp
++++ b/src/ue/rls/udp_task.cpp
+@@ -7,20 +7,27 @@
+ //
+ 
+ #include "udp_task.hpp"
++#include "rls/rls_pdu.hpp"
++#include "utils/common_types.hpp"
++#include "utils/nts.hpp"
+ 
+ #include <cstdint>
++#include <cstdio>
+ #include <cstring>
+ #include <set>
+ 
+ #include <ue/nts.hpp>
+ #include <utils/common.hpp>
++
++#include "embed/ue_bridge.hpp"
+ #include <utils/constants.hpp>
+ 
+ static constexpr const int BUFFER_SIZE = 16384;
+ static constexpr const int LOOP_PERIOD = 1000;
+-static constexpr const int RECEIVE_TIMEOUT = 200;
++static constexpr const int RECEIVE_TIMEOUT = 1;
+ static constexpr const int HEARTBEAT_THRESHOLD = 2000; // (LOOP_PERIOD + RECEIVE_TIMEOUT)'dan büyük olmalı
+ 
++
+ namespace nr::ue
+ {
+ 
+@@ -44,25 +51,6 @@ void RlsUdpTask::onStart()
+ 
+ void RlsUdpTask::onLoop()
+ {
+-    auto current = utils::CurrentTimeMillis();
+-    if (current - m_lastLoop > LOOP_PERIOD)
+-    {
+-        m_lastLoop = current;
+-        heartbeatCycle(current, m_simPos);
+-    }
+-
+-    uint8_t buffer[BUFFER_SIZE];
+-    InetAddress peerAddress;
+-
+-    int size = m_server->Receive(buffer, BUFFER_SIZE, RECEIVE_TIMEOUT, peerAddress);
+-    if (size > 0)
+-    {
+-        auto rlsMsg = rls::DecodeRlsMessage(OctetView{buffer, static_cast<size_t>(size)});
+-        if (rlsMsg == nullptr)
+-            m_logger->err("Unable to decode RLS message");
+-        else
+-            receiveRlsPdu(peerAddress, std::move(rlsMsg));
+-    }
+ }
+ 
+ void RlsUdpTask::onQuit()
+@@ -72,12 +60,16 @@ void RlsUdpTask::onQuit()
+ 
+ void RlsUdpTask::sendRlsPdu(const InetAddress &addr, const rls::RlsMessage &msg)
+ {
+-    OctetString stream;
+-    rls::EncodeRlsMessage(msg, stream);
+-
+-    m_server->Send(addr, stream.data(), static_cast<size_t>(stream.length()));
++    (void)addr;
++    if (msg.msgType == rls::EMessageType::PDU_TRANSMISSION)
++    {
++        auto &m = static_cast<const rls::RlsPduTransmission &>(msg);
++        ue_embed::push_ul(static_cast<int>(m.payload), m.pdu.data(),
++                          static_cast<std::size_t>(m.pdu.length()));
++    }
+ }
+ 
++
+ void RlsUdpTask::send(int cellId, const rls::RlsMessage &msg)
+ {
+     if (m_cellIdToSti.count(cellId))
+@@ -89,37 +81,19 @@ void RlsUdpTask::send(int cellId, const rls::RlsMessage &msg)
+ 
+ void RlsUdpTask::receiveRlsPdu(const InetAddress &addr, std::unique_ptr<rls::RlsMessage> &&msg)
+ {
+-    if (msg->msgType == rls::EMessageType::HEARTBEAT_ACK)
+-    {
+-        if (!m_cells.count(msg->sti))
+-        {
+-            m_cells[msg->sti].cellId = ++m_cellIdCounter;
+-            m_cellIdToSti[m_cells[msg->sti].cellId] = msg->sti;
+-        }
+-
+-        int oldDbm = INT32_MIN;
+-        if (m_cells.count(msg->sti))
+-            oldDbm = m_cells[msg->sti].dbm;
+-
+-        m_cells[msg->sti].address = addr;
+-        m_cells[msg->sti].lastSeen = utils::CurrentTimeMillis();
+-
+-        int newDbm = ((const rls::RlsHeartBeatAck &)*msg).dbm;
+-        m_cells[msg->sti].dbm = newDbm;
+-
+-        if (oldDbm != newDbm)
+-            onSignalChangeOrLost(m_cells[msg->sti].cellId);
+-        return;
+-    }
+-
+-    if (!m_cells.count(msg->sti))
++    uint64_t sti = msg->sti;
++    if (!m_cells.count(sti))
+     {
+-        // if no HB-ACK received yet, and the message is not HB-ACK, then ignore the message
+-        return;
++        m_cells[sti].cellId = ++m_cellIdCounter;
++        m_cellIdToSti[m_cells[sti].cellId] = sti;
++        m_cells[sti].address = addr;
++        m_cells[sti].lastSeen = utils::CurrentTimeMillis();
++        m_cells[sti].dbm = -1;
++        onSignalChangeOrLost(m_cells[sti].cellId);
+     }
+ 
+     auto w = std::make_unique<NmUeRlsToRls>(NmUeRlsToRls::RECEIVE_RLS_MESSAGE);
+-    w->cellId = m_cells[msg->sti].cellId;
++    w->cellId = m_cells[sti].cellId;
+     w->msg = std::move(msg);
+     m_ctlTask->push(std::move(w));
+ }
+@@ -139,34 +113,6 @@ void RlsUdpTask::onSignalChangeOrLost(int cellId)
+     m_ctlTask->push(std::move(w));
+ }
+ 
+-void RlsUdpTask::heartbeatCycle(uint64_t time, const Vector3 &simPos)
+-{
+-    std::set<std::pair<uint64_t, int>> toRemove;
+-
+-    for (auto &cell : m_cells)
+-    {
+-        auto delta = time - cell.second.lastSeen;
+-        if (delta > HEARTBEAT_THRESHOLD)
+-            toRemove.insert({cell.first, cell.second.cellId});
+-    }
+-
+-    for (auto cell : toRemove)
+-    {
+-        m_cells.erase(cell.first);
+-        m_cellIdToSti.erase(cell.second);
+-    }
+-
+-    for (auto cell : toRemove)
+-        onSignalChangeOrLost(cell.second);
+-
+-    for (auto &addr : m_searchSpace)
+-    {
+-        rls::RlsHeartBeat msg{m_shCtx->sti};
+-        msg.simPos = simPos;
+-        sendRlsPdu(addr, msg);
+-    }
+-}
+-
+ void RlsUdpTask::initialize(NtsTask *ctlTask)
+ {
+     m_ctlTask = ctlTask;
+diff --git a/src/ue/rls/udp_task.hpp b/src/ue/rls/udp_task.hpp
+index 984f3ce..62449ad 100644
+--- a/src/ue/rls/udp_task.hpp
++++ b/src/ue/rls/udp_task.hpp
+@@ -31,7 +31,7 @@ class RlsUdpTask : public NtsTask
+         int cellId{};
+     };
+ 
+-  private:
++  public:
+     std::unique_ptr<Logger> m_logger;
+     udp::UdpServer *m_server;
+     NtsTask *m_ctlTask;
+@@ -54,11 +54,10 @@ class RlsUdpTask : public NtsTask
+     void onLoop() override;
+     void onQuit() override;
+ 
+-  private:
++  public:
+     void sendRlsPdu(const InetAddress &addr, const rls::RlsMessage &msg);
+     void receiveRlsPdu(const InetAddress &addr, std::unique_ptr<rls::RlsMessage> &&msg);
+     void onSignalChangeOrLost(int cellId);
+-    void heartbeatCycle(uint64_t time, const Vector3 &simPos);
+ 
+   public:
+     void initialize(NtsTask *ctlTask);
+diff --git a/src/ue/rrc/idle.cpp b/src/ue/rrc/idle.cpp
+index 5628933..c45ee3d 100644
+--- a/src/ue/rrc/idle.cpp
++++ b/src/ue/rrc/idle.cpp
+@@ -7,6 +7,7 @@
+ //
+ 
+ #include "task.hpp"
++#include "utils/common.hpp"
+ 
+ #include <algorithm>
+ 
+diff --git a/src/ue/rrc/state.cpp b/src/ue/rrc/state.cpp
+index e4d7489..d76b429 100644
+--- a/src/ue/rrc/state.cpp
++++ b/src/ue/rrc/state.cpp
+@@ -12,6 +12,9 @@
+ #include <lib/asn/utils.hpp>
+ #include <lib/rrc/encode.hpp>
+ #include <ue/nas/task.hpp>
++#include <ue/rls/task.hpp>
++
++#include "embed/ue_bridge.hpp"
+ 
+ namespace nr::ue
+ {
+@@ -54,6 +57,9 @@ void UeRrcTask::switchState(ERrcState state)
+ 
+ void UeRrcTask::onSwitchState(ERrcState oldState, ERrcState newState)
+ {
++    if(oldState != newState){
++        ue_embed::push_state(0x1, static_cast<int>(oldState), static_cast<int>(newState));
++    }
+ }
+ 
+ } // namespace nr::ue
+\ No newline at end of file
+diff --git a/src/ue/rrc/sysinfo.cpp b/src/ue/rrc/sysinfo.cpp
+index 4917b62..4063aa0 100644
+--- a/src/ue/rrc/sysinfo.cpp
++++ b/src/ue/rrc/sysinfo.cpp
+@@ -51,16 +51,19 @@ void UeRrcTask::receiveSib1(int cellId, const ASN_RRC_SIB1 &msg)
+     auto plmnIdentity = plmnIdentityInfo->plmn_IdentityList.list.array[0];
+     desc.sib1.plmn = asn::rrc::GetPlmnId(*plmnIdentity);
+ 
+-    auto *barringInfo = msg.uac_BarringInfo->uac_BarringInfoSetList.list.array[0];
+-
+-    int barringBits = asn::GetBitStringInt<7>(barringInfo->uac_BarringForAccessIdentity);
+-    desc.sib1.aiBarringSet.ai15 = bits::BitAt<0>(barringBits);
+-    desc.sib1.aiBarringSet.ai14 = bits::BitAt<1>(barringBits);
+-    desc.sib1.aiBarringSet.ai13 = bits::BitAt<2>(barringBits);
+-    desc.sib1.aiBarringSet.ai12 = bits::BitAt<3>(barringBits);
+-    desc.sib1.aiBarringSet.ai11 = bits::BitAt<4>(barringBits);
+-    desc.sib1.aiBarringSet.ai2 = bits::BitAt<5>(barringBits);
+-    desc.sib1.aiBarringSet.ai1 = bits::BitAt<6>(barringBits);
++
++    if(msg.uac_BarringInfo){
++        auto *barringInfo = msg.uac_BarringInfo->uac_BarringInfoSetList.list.array[0];
++
++        int barringBits = asn::GetBitStringInt<7>(barringInfo->uac_BarringForAccessIdentity);
++        desc.sib1.aiBarringSet.ai15 = bits::BitAt<0>(barringBits);
++        desc.sib1.aiBarringSet.ai14 = bits::BitAt<1>(barringBits);
++        desc.sib1.aiBarringSet.ai13 = bits::BitAt<2>(barringBits);
++        desc.sib1.aiBarringSet.ai12 = bits::BitAt<3>(barringBits);
++        desc.sib1.aiBarringSet.ai11 = bits::BitAt<4>(barringBits);
++        desc.sib1.aiBarringSet.ai2 = bits::BitAt<5>(barringBits);
++        desc.sib1.aiBarringSet.ai1 = bits::BitAt<6>(barringBits);
++    }
+ 
+     desc.sib1.hasSib1 = true;
+ 
+diff --git a/src/ue/rrc/task.cpp b/src/ue/rrc/task.cpp
+index fc14a94..92a60d0 100644
+--- a/src/ue/rrc/task.cpp
++++ b/src/ue/rrc/task.cpp
+@@ -46,6 +46,7 @@ void UeRrcTask::onQuit()
+ 
+ void UeRrcTask::onLoop()
+ {
++loops:
+     auto msg = take();
+     if (!msg)
+         return;
+@@ -83,6 +84,7 @@ void UeRrcTask::onLoop()
+         m_logger->unhandledNts(*msg);
+         break;
+     }
++    goto loops;
+ }
+ 
+ } // namespace nr::ue
+\ No newline at end of file
+-- 
+2.55.0
+

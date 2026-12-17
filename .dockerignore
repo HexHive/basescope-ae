@@ -1,0 +1,17 @@
+# Build context = repo root.  Ship only what the Dockerfiles COPY.
+.git
+**/__pycache__
+**/*.pyc
+ae/results
+run-out
+fuzz-out
+data/4_coverage_out
+data/5_coverage_results
+learner/app/build
+learner/.gradle
+qemu-learner/app/build
+qemu-learner/.gradle
+evaluation/2_generated_seeds
+evaluation/3_state_triggerability
+evaluation/1_active_learning_results
+!evaluation/1_active_learning_results/QUECTEL/EVAL/final/model-007.dot

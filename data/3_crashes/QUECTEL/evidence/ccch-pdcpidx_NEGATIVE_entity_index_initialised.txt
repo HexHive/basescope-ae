@@ -1,0 +1,9 @@
+*** DL-CCCH INJECTION ARMED *** 300 bytes, count=1, skip=0, match=<none, using skip>
+*** DL-CCCH INJECTION FIRED *** replaced 302 bytes with 300 crafted (0 shot(s) left)
+NRRC: rb_identity=1, transferEntityStatus =1, RX_EntityIndex=1 
+NRRC: rb_identity=1, transferEntityStatus =1, TX_EntityIndex=1 
+NR_PDCP_TX_normal:<nr_pdcp_tx_cmd_srb_configure> tx_entity_index=1, EPS_ID=255, NR_entityid=1, RB_ID=1, Bear_Type=0, PDCP_DST_Type=0, config_option=0.
+[16:30:14] === 8. DUT ===
+[16:30:15]     CPIN:   READY
+[16:30:16]     C5GREG: +C5GREG: 0,1
+[16:30:16] === done: /tmp/basescope/vec_ccch-pdcpidx-v2 ===

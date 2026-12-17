@@ -1,0 +1,36 @@
+---
+config:
+   ue_crypto:
+      opc: "64097b52589f63f12eec5172b49929d9"
+      ki: "00000000000000000000000064617665"
+      nas:
+         rand: "0165b06e1d2965b74f09f2c2e80dca43"
+         autn:
+            autn_seq_xor_ak: "595f95c479c1"
+            autn_amf: "8000"
+            autn_mac: "911c96c2434aecda"
+         abba: "0000"
+         preferred_int_algo: 1
+         preferred_ciph_algo: 0 # ciphering works :)
+   guti_fmt:
+      mme_code: 0xFF # 8 bit
+      mme_group_id: 0x3F # 6 bit
+   me:
+      imei: "353490069873319"
+      imeisv: "3534900698733153"
+      tmsi: 0xAAAA # 32 bit
+   usim:
+      imsi: "001011234567895"
+   core:
+      mnc: "01"
+      mcc: "001"
+      tac: 0x0001
+      cell_id: "0000100000001000000010000001"
+      req_rinmr: True
+
+target:
+   binary: "../../1_simulated_setups/SRS/start_ue.sh"
+   shim_adapter: "SOFTBASEBAND"
+   safe_mode: True
+
+actions: []

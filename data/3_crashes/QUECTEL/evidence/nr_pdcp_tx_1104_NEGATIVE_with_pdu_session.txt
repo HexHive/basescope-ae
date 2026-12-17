@@ -1,0 +1,6 @@
+*** DL-DCCH INJECTION FIRED *** PDU #5: replaced 27 bytes with 2 crafted
+*** DL-DCCH INJECTION SEQ#1 *** sent 3 crafted bytes on the next SN
+[14:19:47] === 8. DUT ===
+[14:19:48]     CPIN:   READY
+[14:19:49]     C5GREG: +C5GREG: 0,1
+[14:19:49] === done: /tmp/basescope/vec_pdcptx1104 ===

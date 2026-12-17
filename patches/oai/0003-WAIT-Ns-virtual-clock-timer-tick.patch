@@ -1,0 +1,124 @@
+From 779378845a5baaf8f9a8c5da6dea69afdb8cb4e3 Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Mon, 10 Aug 2026 13:27:09 +0200
+Subject: [PATCH 3/6] WAIT-Ns virtual-clock timer tick
+
+clock_warp accumulates the warp; pump() drains it via register_tick; oai_embed_tick(ms) advances
+OAI's own RRC timers by ms/10 frames (nr_rrc_handle_timers) -- e.g. [RRC-Release, WAIT-30s] ->
+release_timer -> handle_RRCRelease.  Ticks only on a WAIT warp (normal queries stay deterministic).
+
+Signed-off-by: dev <dev@local>
+---
+ executables/embed/ue_bridge.hpp |  4 ++++
+ executables/embed/ue_embed_c.h  |  2 ++
+ executables/embed/ue_glue.cpp   | 12 +++++++++++-
+ openair2/RRC/NR_UE/rrc_UE.c     | 13 +++++++++++++
+ 4 files changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/executables/embed/ue_bridge.hpp b/executables/embed/ue_bridge.hpp
+index f38cfbf5e0..72eabf5c1e 100644
+--- a/executables/embed/ue_bridge.hpp
++++ b/executables/embed/ue_bridge.hpp
+@@ -48,6 +48,10 @@ bool is_node();
+ // pump() loops it to quiescence.  Returns true if an external task ran.
+ void register_pump(bool (*pump_round)());
+ 
++// The stack registers a "tick" hook: advance its timers by N ms (firing expired timers) so a
++// WAIT-Ns symbol has real effect.  Driven from pump() with the pending virtual-clock warp.
++void register_tick(void (*tick)(int64_t ms));
++
+ bool active();
+ void set_active(bool);
+ 
+diff --git a/executables/embed/ue_embed_c.h b/executables/embed/ue_embed_c.h
+index 7c9257eea2..357145de19 100644
+--- a/executables/embed/ue_embed_c.h
++++ b/executables/embed/ue_embed_c.h
+@@ -12,9 +12,11 @@ bool ue_embed_active(void);
+ void ue_embed_push_ul(int channel, const uint8_t *data, size_t len);
+ void ue_embed_push_state(int type, int from, int to);
+ void ue_embed_register_pump_c(bool (*pump_round)(void));
++void ue_embed_register_tick_c(void (*tick)(int64_t ms));
+ 
+ void oai_dispatch_dl(int channel, const uint8_t *data, size_t len);
+ bool oai_embed_pump_round(void);
++void oai_embed_tick(int64_t ms);
+ void oai_embed_start(void);
+ 
+ #ifdef __cplusplus
+diff --git a/executables/embed/ue_glue.cpp b/executables/embed/ue_glue.cpp
+index 365859e3d5..4c2cb79673 100644
+--- a/executables/embed/ue_glue.cpp
++++ b/executables/embed/ue_glue.cpp
+@@ -16,13 +16,16 @@ static std::vector<StateEdge> g_states;
+ static bool g_active = false;
+ static int64_t g_vtime_ms = 0;
+ static bool (*g_pump_round)() = nullptr;
++static void (*g_tick)(int64_t) = nullptr;   // advances the UE timers by N ms (fires timers)
++static int64_t g_pending_warp = 0;          // WAIT-Ns ms not yet applied to the timers
+ 
+ bool active() { return g_active; }
+ void set_active(bool v) { g_active = v; }
+ void register_pump(bool (*pr)()) { g_pump_round = pr; }
++void register_tick(void (*t)(int64_t)) { g_tick = t; }
+ 
+ int64_t vtime_ms() { return g_vtime_ms; }
+-void clock_warp(int64_t ms) { if (ms > 0) g_vtime_ms += ms; }
++void clock_warp(int64_t ms) { if (ms > 0) { g_vtime_ms += ms; g_pending_warp += ms; } }
+ 
+ void push_ul(int channel, const uint8_t *data, std::size_t len)
+ {
+@@ -47,6 +50,12 @@ void inject_dl(const uint8_t *pdu, std::size_t len, int channel)
+ void pump()
+ {
+     if (!g_pump_round) return;
++    // Apply a pending WAIT-Ns warp: advance the UE timers by that many ms so RRC supervision
++    // timers actually expire, then let the pump loop run what they trigger.
++    if (g_tick && g_pending_warp > 0) {
++        g_tick(g_pending_warp);
++        g_pending_warp = 0;
++    }
+     static const int IDLE_ROUNDS = 64;
+     static const int MAX_ROUNDS = 100000;
+     int idle = 0;
+@@ -72,5 +81,6 @@ extern "C" bool ue_embed_active(void) { return ue_embed::active(); }
+ extern "C" void ue_embed_push_ul(int channel, const uint8_t *data, size_t len) { ue_embed::push_ul(channel, data, len); }
+ extern "C" void ue_embed_push_state(int type, int from, int to) { ue_embed::push_state(type, from, to); }
+ extern "C" void ue_embed_register_pump_c(bool (*pr)(void)) { ue_embed::register_pump(pr); }
++extern "C" void ue_embed_register_tick_c(void (*t)(int64_t)) { ue_embed::register_tick(t); }
+ 
+ extern "C" void oai_embed_start(void) { ue_embed_start(); }
+diff --git a/openair2/RRC/NR_UE/rrc_UE.c b/openair2/RRC/NR_UE/rrc_UE.c
+index 49388f22f4..8cdede5192 100644
+--- a/openair2/RRC/NR_UE/rrc_UE.c
++++ b/openair2/RRC/NR_UE/rrc_UE.c
+@@ -2158,6 +2158,18 @@ bool oai_embed_pump_round(void) {
+   return false; /* fixed-count pump: ue_embed::pump runs IDLE_ROUNDS turns */
+ }
+ 
++/* Embed bridge: advance the UE timers by `ms` (WAIT-Ns).  nr_rrc_handle_timers ticks the RRC
++   timers once per 10ms frame, so drive ms/10 frames.  This is what makes a WAIT-Ns symbol fire
++   timers in embed mode (they otherwise never advance -- no free-running slot loop).  NB: OAI's
++   NR-UE has RRC supervision timers (T300/T310/T311) but NO NAS timers, so WAIT exercises RRC
++   only.  Deterministic: ticks are driven purely by the virtual warp, not wall-clock. */
++void oai_embed_tick(int64_t ms) {
++  NR_UE_RRC_INST_t *rrc = get_NR_UE_rrc_inst(0);
++  for (int64_t f = 0; f < ms / 10; f++) {
++    nr_rrc_handle_timers(rrc);
++  }
++}
++
+ 
+ 
+ void *push_rrc_reply(void* NOT_USED){
+@@ -2218,6 +2230,7 @@ void *rrc_nrue_task(void *args_p)
+   itti_mark_task_ready(TASK_RRC_NRUE);
+   // Embed-only: register the in-process pump + WAIT-Ns timer tick, then let BaseSCOPE drive.
+   ue_embed_register_pump_c(&oai_embed_pump_round);
++  ue_embed_register_tick_c(&oai_embed_tick);
+   return NULL;
+ }
+ 
+-- 
+2.55.0
+

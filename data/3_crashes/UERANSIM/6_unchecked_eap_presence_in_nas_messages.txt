@@ -1,0 +1,5 @@
+# Crash in UERANSIM
+
+C.f. patches/0001-Instrumentation-Out-of-band-Reporting-and-BaseSCOPE.patch
+The change was added to the source to omit duplicate crashes.
+Merged in main.

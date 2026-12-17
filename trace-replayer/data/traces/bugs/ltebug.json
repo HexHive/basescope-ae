@@ -1,0 +1,11 @@
+[
+"LTERRC-MIBSIB1",
+"LTERRC-SIB2",
+"LTERRC-SIB3",
+"LTERRC-ConnectionSetup",
+"LTERRC-DLInformationTransfer-EMM-AuthenticationRequest0",
+"LTERRC-DLInformationTransfer-EMM-SecurityModeCommand3",
+"LTERRC-DLInformationTransfer-EMM-Wrap2-ESM-InformationRequest", 
+"LTERRC-DLInformationTransfer-EMM-AttachAccept2-ESM-ActivateDefaultEPSBearerContextRequest",
+"LTERRC-DLInformationTransfer-EMM-Wrap2-ESM-ActivateDedicatedEPSBearerContextRequest"
+]

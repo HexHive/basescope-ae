@@ -1,0 +1,4 @@
+#0 RRC-Reconfiguration                                  ch=3  RRC-ONLY 028000
+#1 RRC-UECapabilityReq                                  ch=3  RRC-ONLY 34104000
+#2 RRC-DLInformationTransfer-MM-RegistrationReject0     ch=3 sec_hdr=0   4B 7e004416
+#3 RRC-DLInformationTransfer-MM-IdentityRequest0        ch=3 sec_hdr=0   4B 7e005b01

@@ -1,0 +1,175 @@
+From 2b2be3241440a81f69315b7e52eed4e6db1b73a6 Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Sat, 15 Aug 2026 09:45:31 +0200
+Subject: [PATCH] nas/asn/rrc: bound OctetView reads and guard optional SIB1
+ fields
+
+Three ASAN-confirmed faults from the 2026-08-15 ablation sweep:
+
+  U13  SEGV at receiveSib1 -> asn/utils.hpp GetBitStringInt, reached by MIB -> SIB1
+       alone.  trackingAreaCode is ASN.1 OPTIONAL; when absent *ptr forms a NULL
+       reference, so reading source.buf faults at address 0.  Same shape as the
+       merged U7 (missing uac_BarringInfo), in a field that never got the guard.
+       Guarded at the caller -- a check inside GetBitStringInt cannot work, it
+       would have to dereference the null reference to perform it.
+       The three list.array[0] accesses next to it are unchecked for count too,
+       so those are guarded here as well.
+  U14  heap-buffer-overflow, IESNssai::Decode     -> octet_view.hpp
+  U15  heap-buffer-overflow, IEGprsTimer2::Decode -> octet_view.hpp
+       OctetView carried a literal 'TODO: add bound check': peek(), peek(offset)
+       and read() indexed data[] without comparing against size, and optionalIE<T>
+       calls T::Decode unbounded.  readOctetString() already threw out_of_range
+       for this (paper finding U10); the single-octet accessors did not.  Throw
+       the same way -- patch 0001's NAS catch turns it into a dropped PDU.
+
+NB this makes all three UNREPRODUCIBLE on a patched build.  It is applied for OUR
+benefit: a UE that dies mid-word makes the SUL pad the output with STOP and the
+learner builds states out of a crash signal.  Findings and .bsfz reproducers are
+in data/3_crashes_and_violations/UERANSIM/17-19_FINDINGS.md and remain valid
+against an unpatched build.
+
+Signed-off-by: dev <dev@local>
+---
+ src/ue/rrc/channel.cpp   | 16 ++++++++++++++++
+ src/ue/rrc/sysinfo.cpp   |  9 ++++++++-
+ src/ue/rrc/task.hpp      |  1 +
+ src/utils/octet_view.cpp |  2 ++
+ src/utils/octet_view.hpp |  8 +++++++-
+ 5 files changed, 34 insertions(+), 2 deletions(-)
+
+diff --git a/src/ue/rrc/channel.cpp b/src/ue/rrc/channel.cpp
+index 54b5553..41043d9 100644
+--- a/src/ue/rrc/channel.cpp
++++ b/src/ue/rrc/channel.cpp
+@@ -6,6 +6,7 @@
+ // See README, LICENSE, and CONTRIBUTING files for licensing details.
+ //
+ 
++#include <stdexcept>
+ #include "task.hpp"
+ 
+ #include <lib/rrc/encode.hpp>
+@@ -20,6 +21,21 @@ namespace nr::ue
+ {
+ 
+ void UeRrcTask::handleDownlinkRrc(int cellId, rrc::RrcChannel channel, const OctetString &rrcPdu)
++{
++    /* The RRC receive path throws on malformed input (e.g. GetPlmnId on an absent MCC,
++     * asn/rrc.cpp) and nothing above catches, so one bad DL PDU takes down the UE via
++     * std::terminate.  Same containment patch 0001 applies to NAS: drop the PDU. */
++    try
++    {
++        handleDownlinkRrcImpl(cellId, channel, rrcPdu);
++    }
++    catch (const std::exception &e)
++    {
++        m_logger->err("RRC PDU dropped, decoding raised: %s", e.what());
++    }
++}
++
++void UeRrcTask::handleDownlinkRrcImpl(int cellId, rrc::RrcChannel channel, const OctetString &rrcPdu)
+ {
+     if (!hasSignalToCell(cellId))
+         return;
+diff --git a/src/ue/rrc/sysinfo.cpp b/src/ue/rrc/sysinfo.cpp
+index 4063aa0..a616811 100644
+--- a/src/ue/rrc/sysinfo.cpp
++++ b/src/ue/rrc/sysinfo.cpp
+@@ -40,19 +40,26 @@ void UeRrcTask::receiveSib1(int cellId, const ASN_RRC_SIB1 &msg)
+ 
+     desc.sib1.isReserved = msg.cellAccessRelatedInfo.cellReservedForOtherUse != nullptr;
+ 
++    if (msg.cellAccessRelatedInfo.plmn_IdentityList.list.count < 1)
++        return;
+     auto *plmnIdentityInfo = msg.cellAccessRelatedInfo.plmn_IdentityList.list.array[0];
+     desc.sib1.nci = asn::GetBitStringLong<36>(plmnIdentityInfo->cellIdentity);
+ 
+     desc.sib1.isReserved &=
+         plmnIdentityInfo->cellReservedForOperatorUse == ASN_RRC_PLMN_IdentityInfo__cellReservedForOperatorUse_reserved;
+ 
+-    desc.sib1.tac = asn::GetBitStringInt<24>(*plmnIdentityInfo->trackingAreaCode);
++    /* OPTIONAL: absent means a null reference in GetBitStringInt */
++    desc.sib1.tac = plmnIdentityInfo->trackingAreaCode ? asn::GetBitStringInt<24>(*plmnIdentityInfo->trackingAreaCode) : 0;
+ 
++    if (plmnIdentityInfo->plmn_IdentityList.list.count < 1)
++        return;
+     auto plmnIdentity = plmnIdentityInfo->plmn_IdentityList.list.array[0];
+     desc.sib1.plmn = asn::rrc::GetPlmnId(*plmnIdentity);
+ 
+ 
+     if(msg.uac_BarringInfo){
++        if (msg.uac_BarringInfo->uac_BarringInfoSetList.list.count < 1)
++            return;
+         auto *barringInfo = msg.uac_BarringInfo->uac_BarringInfoSetList.list.array[0];
+ 
+         int barringBits = asn::GetBitStringInt<7>(barringInfo->uac_BarringForAccessIdentity);
+diff --git a/src/ue/rrc/task.hpp b/src/ue/rrc/task.hpp
+index 33f91a7..117e8f5 100644
+--- a/src/ue/rrc/task.hpp
++++ b/src/ue/rrc/task.hpp
+@@ -84,6 +84,7 @@ class UeRrcTask : public NtsTask
+ 
+     /* RRC Message Transmission and Receive */
+     void handleDownlinkRrc(int cellId, rrc::RrcChannel channel, const OctetString &pdu);
++    void handleDownlinkRrcImpl(int cellId, rrc::RrcChannel channel, const OctetString &pdu);
+     void sendRrcMessage(int cellId, ASN_RRC_UL_CCCH_Message *msg);
+     void sendRrcMessage(int cellId, ASN_RRC_UL_CCCH1_Message *msg);
+     void sendRrcMessage(ASN_RRC_UL_DCCH_Message *msg);
+diff --git a/src/utils/octet_view.cpp b/src/utils/octet_view.cpp
+index 585e8be..eda3ca6 100644
+--- a/src/utils/octet_view.cpp
++++ b/src/utils/octet_view.cpp
+@@ -43,6 +43,8 @@ OctetString OctetView::readOctetString() const
+ 
+ std::string OctetView::readUtf8String(int length) const
+ {
++    if (length < 0 || index + (size_t)length > size)
++        throw std::out_of_range("Invalid arguments for readUtf8String");
+     auto res = std::string(data + index, data + index + length);
+     index += length;
+     return res;
+diff --git a/src/utils/octet_view.hpp b/src/utils/octet_view.hpp
+index eaa4922..71f90df 100644
+--- a/src/utils/octet_view.hpp
++++ b/src/utils/octet_view.hpp
+@@ -13,11 +13,11 @@
+ 
+ #include <cstdint>
+ #include <cstdlib>
++#include <stdexcept>
+ #include <utility>
+ 
+ class OctetString;
+ 
+-// TODO: add bound check
+ class OctetView
+ {
+     const uint8_t *data;
+@@ -30,11 +30,15 @@ class OctetView
+ 
+     inline octet peek() const
+     {
++        if (index >= size)
++            throw std::out_of_range("OctetView::peek out of range");
+         return data[index];
+     }
+ 
+     inline octet peek(int offset) const
+     {
++        if (offset < 0 || index + (size_t)offset >= size)
++            throw std::out_of_range("OctetView::peek(offset) out of range");
+         return data[index + offset];
+     }
+ 
+@@ -50,6 +54,8 @@ class OctetView
+ 
+     inline octet read() const
+     {
++        if (index >= size)
++            throw std::out_of_range("OctetView::read out of range");
+         return data[index++];
+     }
+ 
+-- 
+2.55.0
+

@@ -1,0 +1,243 @@
+====================================================================================================
+STATE-DEPENDENT TRIGGERABILITY -- UERANSIM findings x learned state machine
+====================================================================================================
+
+model         : evaluation/1_active_learning_results/UERANSIM/basescope/model_latest.dot
+model states  : 99   (this pass's denominator)
+strip mode    : head
+image         : ueransim-unpatched-eap:latest   <-- NOT the target default
+s0 is not a fresh UE  : it is reached by RRC-MIBSIB1+RRC-Setup, so every MIN DIST below is
+                        counted FROM a camped, RRC-connected UE
+states walked : 99  (usable 98, dropped 1)
+  dropped     : s1(ABORT/ASan)
+distinct UE state vectors over the usable walks: 18
+  (98 model states end on 18 distinct probe vectors.  NOT a contradiction: the
+   learner separates states by observed TRANSITIONS ({0x1:2->1}), this fingerprint
+   records final VALUES, so two states reached by different paths can end alike.)
+
+  TRIGGERABLE   states in which the finding fired: the UE corrupted memory (ASan,
+                SEGV, an abort)
+  ALL STATES    states walked and usable -- the denominator
+  MIN DIST      fewest transitions from s0 to a state where it fired.  s0 itself is 0,
+                so 0 means no walk is needed at all.
+
+FINDING                                        TRIGGERABLE ALL STATES MIN DIST
+--------------------------------------------------------------------------------
+U10:10_invalid_args_for_read_octet_patched_no_          85         98        0  <-- fires as memory in 85 states, as intended: this image is NOT the patched build
+U3:3_integer_overflow_eap_code_patched_no_cras          98         98        0  <-- fires as memory in 98 states, as intended: this image is NOT the patched build
+U6:(no PoC in this directory)                       no PoC          -        -  <-- Unchecked EAP presence in NAS Messages (write-up only, merged upstream)
+U7:(no PoC in this directory)                       no PoC          -        -  <-- Unexpected missing SIB1 BarringInfo (write-up only, merged upstream)
+U8:(no PoC in this directory)                       no PoC          -        -  <-- Buffer overread parsing ConfigurationUpdateCommand (no PoC identified)
+--------------------------------------------------------------------------------
+The 3 row(s) marked `no PoC` are in the paper but have no reproducer here, so
+this tool cannot measure them either way -- their paper number came from
+somewhere else.  They are NOT zeros.
+
+ANS > TRIGGERABLE means the UE still processed the trigger in states where it did
+not fire.  The histograms below say what the UE actually did in each:
+  U10:10_invalid_args_for_read_octet_patched_no_crash        flagged 85, answered 98
+
+PER-FINDING STATE SETS
+
+  U10:10_invalid_args_for_read_octet_patched_no_crash   [Invalid arguments to read_octet (PATCHED build)]
+    fired  : 85/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s73(d4) s74(d1) s76(d2) s77(d2) s79(d5) s80(d3) s81(d2) s82(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s95(d2) s97(d4) s98(d4)
+    quiet  : s21 s22 s39 s40 s41 s57 s72 s75 s78 s83 s84 s94 s96
+    the UE's answer to the trigger:
+      19 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s5 *s24 *s28 *s31 *s52 *s54 *s56 *s58 *s59 *s63 *s68 *s69 *s70 *s71 *s82 *s89 *s90 *s91 *s97
+      17 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s0 *s3 *s11 *s27 *s29 *s33 *s35 *s36 *s37 *s46 *s49 *s74 *s77 *s80 *s86 *s87 *s95
+       9 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s2 *s8 *s9 *s10 *s14 *s15 *s16 *s76 *s81
+       8 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s38 *s42 *s45 *s47 *s53 *s64 *s92 *s93
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s4 *s6 s21 *s25 *s30 *s55 *s98
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s7 *s17 *s18 *s20 *s50 *s51
+       6 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s12 *s13 *s23 *s32 *s66 *s67
+       5 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s22 s57 s75 s78 s84
+       4 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s39 s83 s94 s96
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s26 *s34 *s85
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s40 s41 s72
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s44 *s48 *s79
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s60 *s62 *s73
+       2 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s43 *s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s19
+       1 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s88
+
+  U3:3_integer_overflow_eap_code_patched_no_crash   [Integer overflow parsing AuthenticationRequest (PATCHED build)]
+    fired  : 98/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s21(d4) s22(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s39(d4) s40(d5) s41(d5) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s57(d2) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s72(d4) s73(d4) s74(d1) s75(d3) s76(d2) s77(d2) s78(d3) s79(d5) s80(d3) s81(d2) s82(d3) s83(d4) s84(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s94(d3) s95(d2) s96(d4) s97(d4) s98(d4)
+    quiet  : -
+    the UE's answer to the trigger:
+      17 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s3 *s4 *s6 *s21 *s25 *s27 *s29 *s30 *s33 *s35 *s36 *s37 *s46 *s49 *s55 *s80 *s98
+      16 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 *s2 *s7 *s8 *s9 *s10 *s11 *s14 *s15 *s16 *s17 *s18 *s19 *s20 *s50 *s51
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s31 *s52 *s63 *s69 *s71 *s89 *s91 *s97
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s5 *s24 *s28 *s58 *s68 *s82 *s90
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s12 *s13 *s54 *s56 *s66
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s22 *s57 *s75 *s78 *s84
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s23 *s32 *s59 *s67 *s70
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s39 *s83 *s94 *s96
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s74 *s76 *s81 *s86
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s26 *s34 *s88
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s38 *s42 *s47
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s40 *s41 *s72
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s45 *s53 *s64
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s60 *s73 *s92
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s77 *s87 *s95
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s44 *s48
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s62 *s93
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s43
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s79
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s85
+
+MINIMUM TRANSITIONS FROM s0 TO A FIRING STATE
+  U10:10_invalid_args_for_read_octet_patch        0
+  U3:3_integer_overflow_eap_code_patched_n        0
+
+BY WALK DEPTH -- firing cells / cells, over the 0 findings expected to fire (2 PATCHED excluded)
+  depth 0       0/0      -
+  depth 1       0/0      -
+  depth 2       0/0      -
+  depth 3       0/0      -
+  depth 4       0/0      -
+  depth 5       0/0      -
+
+PER-STATE COUNTS (how many findings does this state expose?)
+  s0     d0   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s2     d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s3     d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s4     d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s5     d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s6     d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s7     d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s8     d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s9     d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s10    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s11    d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s12    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s13    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s14    d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s15    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s16    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s17    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s18    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s19    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s20    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s21    d4   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s22    d3   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s23    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s24    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s25    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s26    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s27    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s28    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s29    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s30    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s31    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s32    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s33    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s34    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s35    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s36    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s37    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s38    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s39    d4   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s40    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s41    d5   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s42    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s43    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s44    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s45    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s46    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s47    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s48    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s49    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s50    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s51    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s52    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s53    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s54    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s55    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s56    d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s57    d2   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s58    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s59    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s60    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s61    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s62    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s63    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s64    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s65    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s66    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s67    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s68    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s69    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s70    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s71    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s72    d4   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s73    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s74    d1   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s75    d3   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s76    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s77    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s78    d3   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s79    d5   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s80    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s81    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s82    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s83    d4   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s84    d3   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s85    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s86    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s87    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s88    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s89    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s90    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s91    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s92    d3   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s93    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s94    d3   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s95    d2   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s96    d4   1/ 2  U3:3_integer_overflow_eap_code_patched_n
+  s97    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+  s98    d4   2/ 2  U10:10_invalid_args_for_read_octet_patch U3:3_integer_overflow_eap_code_patched_n
+

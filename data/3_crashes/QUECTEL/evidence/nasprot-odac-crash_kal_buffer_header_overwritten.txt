@@ -1,0 +1,22 @@
+*** NAS DL #0 *** protected msg_type=0x5d len=11 plaintext=7e005d020002f0f0360102
+*** NAS INJECTION ARMED *** 3 message(s) (222+30+222 bytes) start replacing the inner plaintext at protected DL NAS message #2 (0-based); the MAC is computed over the crafted bytes so the UE accepts them
+*** NAS DL #1 *** protected msg_type=0x42 len=44 plaintext=7e0042010177000bf200f130010080e9caaa9d54070000f13000000115070401000000010121010150020000
+*** NAS SEQ *** ConfigurationUpdateCommand 1/3
+*** NAS DL #2 *** protected msg_type=0x54 len=17 plaintext=7e0054d1430b9000510043006f00720065
+*** NAS INJECTION SEQ *** serving message 1/3
+*** NAS SEQ *** ConfigurationUpdateCommand 2/3
+*** NAS DL #3 *** protected msg_type=0x54 len=17 plaintext=7e0054d1430b9000510043006f00720065
+*** NAS INJECTION SEQ *** serving message 2/3
+*** NAS SEQ *** ConfigurationUpdateCommand 3/3
+*** NAS DL #4 *** protected msg_type=0x54 len=17 plaintext=7e0054d1430b9000510043006f00720065
+*** NAS INJECTION SEQ *** serving message 3/3
+NGMM: ngmm_get_main_state, state:129
+REGISTERED
+NGMM: ngmm_update_odac_info() called
+NGMM: ngmm_delet_odac_info_for_cur_plmn() called
+ptr = 0x537cfe00, wtptr = 0x490, tick = 512
+sbuf_write
+[ASSERT] TXAS_SystemAssert Modem Assert: MM Task  PS CP assert in file PS/sdi/osa/common/src/osa_buff_mngr_common.c line 75 exp=kal buffer header is overwritten info=[]
+[ASSERT] Modem Assert Exception on core: 0
+[SCRATCH] 0000  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0010  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA

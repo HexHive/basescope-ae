@@ -1,0 +1,48 @@
+crit-hit hook=logger_assert category=assert severity=low pc=0x8ffc0ebe cpu=0 hits=1
+  r0=0x00000001 r1=0x8ffc0b90 r2=0x00000193 r3=0x8ffc15b8 lr=0x8ffc12b7 sp=0x918586b8
+  msg="" file="PS/stack/common/lte_nr/src/logger/new_logger.c" line=403 icount=96123415
+crit-hit hook=block_alloc_fatal category=fatal severity=medium pc=0x8ffc2370 cpu=0 hits=1
+  r0=0x00000000 r1=0x00000204 r2=0x00000001 r3=0x00000c40 lr=0x9014e537 sp=0x91858710
+  msg="" file="" line=1 icount=96131620
+crit-hit hook=logger_assert category=assert severity=low pc=0x8ffc0ebe cpu=0 hits=2
+  r0=0x00000001 r1=0x8ffc0b90 r2=0x00000193 r3=0x8ffc15b8 lr=0x8ffc12b7 sp=0x91858688
+  msg="" file="PS/stack/common/lte_nr/src/logger/new_logger.c" line=403 icount=117554113
+crit-hit hook=logger_assert category=assert severity=low pc=0x8ffc0ebe cpu=0 hits=3
+  r0=0x00000001 r1=0x8ffc0b90 r2=0x00000193 r3=0x8ffc15b8 lr=0x8ffc12b7 sp=0x911470c8
+  msg="" file="PS/stack/common/lte_nr/src/logger/new_logger.c" line=403 icount=358615633
+crit-hit hook=logger_assert category=assert severity=low pc=0x8ffc0ebe cpu=0 hits=4
+  r0=0x00000001 r1=0x8ffc0b90 r2=0x00000193 r3=0x8ffc15b8 lr=0x8ffc12b7 sp=0x911470a0
+  msg="" file="PS/stack/common/lte_nr/src/logger/new_logger.c" line=403 icount=359612681
+crit-hit hook=p_start_regist category=probe severity=low pc=0x902e419c cpu=0 hits=1
+  r0=0x90aa3a10 r1=0x90c23d00 r2=0x918811b8 r3=0x00000003 lr=0x8fab8165 sp=0x91147028
+  msg="" file="" line=2441613752 icount=564359884
+crit-hit hook=p_rr_builder category=probe severity=low pc=0x902e3078 cpu=0 hits=1
+  r0=0x90aa3a10 r1=0x90c23d00 r2=0x918811b8 r3=0x00000003 lr=0x902e41a5 sp=0x91147028
+  msg="" file="" line=2441613752 icount=564359886
+crit-hit hook=p_rr_struct_init category=probe severity=low pc=0x90308f3e cpu=0 hits=1
+  r0=0x90aa3a10 r1=0x918110f0 r2=0x91bb1140 r3=0x00000000 lr=0x902e3109 sp=0x91146bc8
+  msg="" file="" line=2444955968 icount=564360296
+crit-hit hook=p_thin_2896 category=probe severity=low pc=0x902e2896 cpu=0 hits=1
+  r0=0x90aa3a10 r1=0x9114702c r2=0x00000000 r3=0x00000001 lr=0x902e424d sp=0x91147028
+  msg="~A" file="" line=0 icount=564403190
+crit-hit hook=p_send_3fa4 category=probe severity=low pc=0x902e3fa4 cpu=0 hits=1
+  r0=0x9114702c r1=0x00000001 r2=0x00000000 r3=0x000000f0 lr=0x902e4255 sp=0x91147028
+  msg="~A" file="" line=0 icount=564416071
+crit-hit hook=p_rr_encoder category=probe severity=low pc=0x9032f200 cpu=0 hits=1
+  r0=0x91146ff8 r1=0x9114702c r2=0x91881188 r3=0x00000063 lr=0x902e4021 sp=0x91146fe0
+  msg="" file="~A" line=2441613704 icount=564416817
+crit-hit hook=p_send_3ede category=probe severity=low pc=0x902e3ede cpu=0 hits=1
+  r0=0x9114702c r1=0x90a69f54 r2=0x00000017 r3=0x90a69f6a lr=0x902e402d sp=0x91146fe0
+  msg="~A" file="~" line=23 icount=564417797
+crit-hit hook=p_smc_complete category=probe severity=low pc=0x9026c556 cpu=0 hits=1
+  r0=0x00000054 r1=0x91810c70 r2=0x91bb1140 r3=0xd2b42907 lr=0x9026c779 sp=0x91147108
+  msg="" file="" line=2444955968 icount=574951053
+crit-hit hook=p_rr_encoder category=probe severity=low pc=0x9032f200 cpu=0 hits=2
+  r0=0x911470d0 r1=0x90aa3a10 r2=0x00000032 r3=0x00000000 lr=0x9026c673 sp=0x911470b0
+  msg="" file="~A" line=50 icount=574954737
+crit-hit hook=p_rr_encoder category=probe severity=low pc=0x9032f200 cpu=0 hits=3
+  r0=0x911470d0 r1=0x90aa3a10 r2=0x00000032 r3=0x00000000 lr=0x9026c673 sp=0x911470b0
+  msg="" file="~A" line=50 icount=583029878
+CRASH hook=assert_failure category=assert severity=critical pc=0x8ffc6a1e cpu=0 hits=1
+  r0=0x8fab83f0 r1=0x8fab83b8 r2=0x0000040b r3=0x00000008 lr=0x8fab8327 sp=0x91146860
+  msg="Writing in buffer memory  beyond the allocated size" file="PS/sdi/osa/threadx/src/osa_threadx_buff_mgr.c" line=1035 icount=585781413

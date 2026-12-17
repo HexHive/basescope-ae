@@ -1,0 +1,7 @@
+jsonpath-ng==1.7.0
+ply==3.11
+pycrate @ git+https://github.com/pycrate-org/pycrate.git@cab9a0475a79c06b1317cc562a774822451c88cb
+pycryptodome==3.21.0
+#PyYAML==6.0.2 # Uncomment this for non docker builds
+scapy==2.6.1
+setuptools==75.6.0

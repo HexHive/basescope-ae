@@ -1,0 +1,107 @@
+====================================================================================================
+STATE-DEPENDENT TRIGGERABILITY -- srsUE findings x learned state machine
+====================================================================================================
+
+model         : evaluation/1_active_learning_results/SRS/basescope/model_latest.dot
+  (no model fingerprint: this pass predates it, so whether the file at that
+   path is still the model it measured CANNOT BE TOLD from here)
+strip mode    : head
+image         : srsue-fuzz:latest   <-- NOT the target default
+s0 is not a fresh UE  : it is reached by RRC-MIBSIB1+RRC-Setup, so every MIN DIST below is
+                        counted FROM a camped, RRC-connected UE
+states walked : 44  (usable 44, dropped 0)
+distinct UE state vectors over the usable walks: 26
+  (44 model states end on 26 distinct probe vectors.  NOT a contradiction: the
+   learner separates states by observed TRANSITIONS ({0x1:2->1}), this fingerprint
+   records final VALUES, so two states reached by different paths can end alike.)
+
+  TRIGGERABLE   states in which the finding fired: the UE corrupted memory (ASan,
+                SEGV, an abort)
+  ALL STATES    states walked and usable -- the denominator
+  MIN DIST      fewest transitions from s0 to a state where it fired.  s0 itself is 0,
+                so 0 means no walk is needed at all.
+
+FINDING                                        TRIGGERABLE ALL STATES MIN DIST
+--------------------------------------------------------------------------------
+S10:11_buffer_overflow_unchecked_bounds_on_spa          44         44        0
+--------------------------------------------------------------------------------
+
+COLD = the trigger fired with NO walk at all -- no camping, no RRC connection.
+For these the state count is NOT a measure of reach: the trigger has no
+precondition in this target, so every state trivially exposes it.  (The embed
+driver injects DL PDUs directly into RRC, so delivery itself needs no radio
+link; over the air an SRB would still be required.)
+  S10:11_buffer_overflow_unchecked_bounds_
+
+PER-FINDING STATE SETS
+
+  S10:11_buffer_overflow_unchecked_bounds_on_spare_rrc_security_mode_algorithms   [Unchecked Algorithm spare1 for RRC SecurityModeCommand]
+    fired  : 44/44   min 0 transitions from s0 (s0)
+             s0(d0) s1(d1) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d3) s8(d3) s9(d1) s10(d2) s11(d3) s12(d4) s13(d2) s14(d3) s15(d4) s16(d3) s17(d4) s18(d4) s19(d5) s20(d3) s21(d4) s22(d4) s23(d5) s24(d3) s25(d4) s26(d2) s27(d2) s28(d4) s29(d5) s30(d6) s31(d3) s32(d4) s33(d4) s34(d4) s35(d5) s36(d5) s37(d5) s38(d3) s39(d4) s40(d5) s41(d6) s42(d2) s43(d3)
+    quiet  : -
+    what the UE logged about the trigger:
+      13 states  integrity-fail       [rejected]
+    the UE's answer to the trigger:
+      31 states  SecurityModeComplete
+                 *s6 *s7 *s8 *s10 *s11 *s12 *s15 *s16 *s17 *s18 *s19 *s20 *s21 *s22 *s23 *s24 *s25 *s26 *s28 *s29 *s30 *s31 *s32 *s33 *s34 *s35 *s36 *s37 *s39 *s40 *s4
+      13 states  (no answer)
+                 *s0 *s1 *s2 *s3 *s4 *s5 *s9 *s13 *s14 *s27 *s38 *s42 *s43
+
+MINIMUM TRANSITIONS FROM s0 TO A FIRING STATE
+  S10:11_buffer_overflow_unchecked_bounds_        0
+
+BY WALK DEPTH -- firing cells / cells, over the 1 findings expected to fire
+  depth 0       1/1    100%
+  depth 1       4/4    100%
+  depth 2       7/7    100%
+  depth 3      11/11   100%
+  depth 4      12/12   100%
+  depth 5       7/7    100%
+  depth 6       2/2    100%
+
+PER-STATE COUNTS (how many findings does this state expose?)
+  s0     d0   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s1     d1   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s2     d1   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s3     d1   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s4     d2   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s5     d2   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s6     d3   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s7     d3   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s8     d3   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s9     d1   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s10    d2   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s11    d3   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s12    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s13    d2   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s14    d3   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s15    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s16    d3   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s17    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s18    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s19    d5   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s20    d3   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s21    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s22    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s23    d5   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s24    d3   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s25    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s26    d2   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s27    d2   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s28    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s29    d5   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s30    d6   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s31    d3   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s32    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s33    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s34    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s35    d5   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s36    d5   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s37    d5   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s38    d3   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s39    d4   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s40    d5   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s41    d6   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s42    d2   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+  s43    d3   1/ 1  S10:11_buffer_overflow_unchecked_bounds_
+

@@ -1,0 +1,330 @@
+{
+ "target": "OAI",
+ "label": "OAI nr-uesoftmodem",
+ "model": "evaluation/1_active_learning_results/OAI/basescope/model_latest.dot",
+ "pocs_dir": "data/3_crashes/OAI",
+ "image": "oai-fuzz:latest",
+ "strip": "head",
+ "initial": "s0",
+ "boot": [
+  "RRC-MIBSIB1",
+  "RRC-Setup"
+ ],
+ "states": [
+  {
+   "state": "s0",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup"
+   ],
+   "path": []
+  },
+  {
+   "state": "s1",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ]
+  },
+  {
+   "state": "s2",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0"
+   ]
+  },
+  {
+   "state": "s3",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-Release",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ],
+   "path": [
+    "RRC-Release",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ]
+  },
+  {
+   "state": "s4",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-Release"
+   ],
+   "path": [
+    "RRC-Release"
+   ]
+  },
+  {
+   "state": "s5",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-Release",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "WAIT-10s"
+   ],
+   "path": [
+    "RRC-Release",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "WAIT-10s"
+   ]
+  },
+  {
+   "state": "s6",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-Reestablishment",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ],
+   "path": [
+    "RRC-Reestablishment",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ]
+  },
+  {
+   "state": "s7",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-Release",
+    "RRC-Reestablishment",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "WAIT-10s"
+   ],
+   "path": [
+    "RRC-Release",
+    "RRC-Reestablishment",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "WAIT-10s"
+   ]
+  },
+  {
+   "state": "s8",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-Reestablishment"
+   ],
+   "path": [
+    "RRC-Reestablishment"
+   ]
+  },
+  {
+   "state": "s9",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-Release",
+    "WAIT-10s"
+   ],
+   "path": [
+    "RRC-Release",
+    "WAIT-10s"
+   ]
+  },
+  {
+   "state": "s10",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-Release",
+    "RRC-Reestablishment",
+    "WAIT-10s"
+   ],
+   "path": [
+    "RRC-Release",
+    "RRC-Reestablishment",
+    "WAIT-10s"
+   ]
+  },
+  {
+   "state": "s11",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-Release",
+    "RRC-Reestablishment"
+   ],
+   "path": [
+    "RRC-Release",
+    "RRC-Reestablishment"
+   ]
+  },
+  {
+   "state": "s12",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-Release",
+    "RRC-Reestablishment",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ],
+   "path": [
+    "RRC-Release",
+    "RRC-Reestablishment",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ]
+  },
+  {
+   "state": "cold",
+   "prefix": [],
+   "path": [],
+   "cold": true
+  }
+ ],
+ "pocs": [
+  {
+   "name": "10_rrc_reconfiguration_npd",
+   "kind": "bsfz",
+   "file": "pocs/10_rrc_reconfiguration_npd.bsfz",
+   "env": {},
+   "word": [
+    "RRC-Reconfiguration"
+   ],
+   "stripped": []
+  },
+  {
+   "name": "11_index_out_of_bounds_nr_meas_id_to_add_modd_t",
+   "kind": "bsfz",
+   "file": "pocs/11_index_out_of_bounds_nr_meas_id_to_add_modd_t.bsfz",
+   "env": {},
+   "word": [
+    "RRC-Reconfiguration"
+   ],
+   "stripped": []
+  },
+  {
+   "name": "12_uaf_in_ue_capab_req_handling",
+   "kind": "bsfz",
+   "file": "pocs/12_uaf_in_ue_capab_req_handling.bsfz",
+   "env": {},
+   "word": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest2",
+    "RRC-UECapabilityReq",
+    "RRC-DLInformationTransfer-MM-ServiceReject2",
+    "RRC-DLInformationTransfer-MM-ServiceReject2",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ],
+   "stripped": []
+  },
+  {
+   "name": "13_HOB_pdu_sess_accept",
+   "kind": "bsfz",
+   "file": "pocs/13_HOB_pdu_sess_accept.bsfz",
+   "env": {},
+   "word": [
+    "RRC-DLInformationTransfer-MM-DLNASTransport2-SM-PDUSessionModificationReject",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand4",
+    "RRC-DLInformationTransfer-MM-DLNASTransport2-SM-PDUSessionAuthenticationCommand",
+    "RRC-DLInformationTransfer-MM-DLNASTransport2-SM-PDUSessionEstablishmentAccept",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-Status",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-ServiceReject4",
+    "RRC-Reestablishment",
+    "RRC-DLInformationTransfer-MM-DLNASTransport2-SM-PDUSessionAuthenticationResult"
+   ],
+   "stripped": []
+  },
+  {
+   "name": "5_incorrect_length_assumption_dl_nas_transport",
+   "kind": "bsfz",
+   "file": "pocs/5_incorrect_length_assumption_dl_nas_transport.bsfz",
+   "env": {},
+   "word": [
+    "RRC-Resume",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-Status",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-SystemInformation",
+    "RRC-DLInformationTransfer-MM-5GMMStatus0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-Release",
+    "RRC-DLInformationTransfer-MM-AuthenticationResult4",
+    "RRC-DLInformationTransfer-MM-DLNASTransport2-SM-PDUSessionModificationReject",
+    "RRC-DLInformationTransfer-MM-ServiceAccept4",
+    "RRC-Setup",
+    "RRC-UEInformationReq",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject2",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject2",
+    "RRC-DLInformationTransfer-MM-DLNASTransport2-SM-PDUSessionModificationReject",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand2"
+   ],
+   "stripped": []
+  },
+  {
+   "name": "6_trigger_assert_on_incorrect_reg_accept_parsing",
+   "kind": "bsfz",
+   "file": "pocs/6_trigger_assert_on_incorrect_reg_accept_parsing.bsfz",
+   "env": {},
+   "word": [
+    "RRC-SecurityModeCommand",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept2",
+    "RRC-DLInformationTransfer-MM-IdentityRequest2",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject4",
+    "RRC-DLInformationTransfer-MM-ServiceAccept4",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-5GMMStatus2",
+    "RRC-CounterCheck",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-SystemInformation",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand2",
+    "RRC-DLInformationTransfer-MM-DeRegistrationRequest4",
+    "RRC-DLInformationTransfer-MM-ServiceReject2",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept2",
+    "RRC-DLInformationTransfer-MM-AuthenticationResult0",
+    "RRC-DLInformationTransfer-MM-ServiceAccept4"
+   ],
+   "stripped": []
+  },
+  {
+   "name": "7_crash_on_5g_empty_identity_type_encode",
+   "kind": "bsfz",
+   "file": "pocs/7_crash_on_5g_empty_identity_type_encode.bsfz",
+   "env": {},
+   "word": [
+    "RRC-DLInformationTransfer-MM-AuthenticationResult4",
+    "RRC-DLInformationTransfer-MM-IdentityRequest0",
+    "RRC-CounterCheck",
+    "RRC-DLInformationTransfer-MM-DLNASTransport2-SM-ServiceLevelAuthenticationCommand",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport2-SM-ServiceLevelAuthenticationCommand",
+    "RRC-DLInformationTransfer-MM-DeRegistrationRequest2",
+    "RRC-DLInformationTransfer-MM-DLNASTransport2-SM-PDUSessionReleaseCommand",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-AuthenticationResult4",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept4",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-RegistrationReject4",
+    "RRC-DLInformationTransfer-MM-AuthenticationResult4",
+    "RRC-DLInformationTransfer-MM-5GMMStatus0"
+   ],
+   "stripped": []
+  },
+  {
+   "name": "9_npd_on_dl_info_transfer_wo_dedicated_nas_execute_w_baseline_eq_1_env",
+   "kind": "bsfz",
+   "file": "pocs/9_npd_on_dl_info_transfer_wo_dedicated_nas_execute_w_baseline_eq_1_env.bsfz",
+   "env": {},
+   "word": [
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand2",
+    "RRC-DLInformationTransfer-MM-IdentityRequest4"
+   ],
+   "stripped": [
+    "RRC-Setup"
+   ]
+  }
+ ],
+ "unreachable": []
+}

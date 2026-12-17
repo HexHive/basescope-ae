@@ -1,0 +1,4 @@
+#0 RRC-DLInformationTransfer-MM-AuthenticationRequest0  ch=3 sec_hdr=0  42B 7e00560002000021d733116a94d5e83a1f6ad03da15f91122010463396f1b2ec8000edabf4b7ba445996
+#1 RRC-DLInformationTransfer-MM-SecurityModeCommand3    ch=3 sec_hdr=3  12B 7e005d020002f0f0e1360102
+#2 RRC-DLInformationTransfer-MM-RegistrationAccept2     ch=3 sec_hdr=2  70B 7e0042010177000bf200f130aaffff0000aaaa54074000f13000000115020101210101500200007a001ccb0282186ab256e6979ea522ced974af5699bc5aef047b8d1799972e
+#3 RRC-DLInformationTransfer-MM-SecurityModeCommand3    ch=3 sec_hdr=3  12B 7e005d020002f0f0e1360102

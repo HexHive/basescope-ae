@@ -1,0 +1,10 @@
+NRRC:start mcg procedure: --NO STRING --
+NRRC_PROCEDURE_CONN_RECONFIG
+sbuf_write: sbuf_4_2, len = 164, rdptr = 0xb, wtptr = 0xb, tick = 38282
+[ASSERT] TXAS_SystemAssert Modem Assert: NRRC Task  PS CP assert in file nrcon_mcg.c line 3659 exp=nas_container_ptr->octetLen <= sizeof(nras_security_on_handover_ind.container.value) info=[]
+[ASSERT] Modem Assert Exception on core: 0
+[SCRATCH] 0000  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0010  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0020  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0030  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[HEXDUMP ASSERT] 0000  a4 00 00 00 06 00 00 00 00 00 00 00 ff ff ff ff  ................

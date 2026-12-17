@@ -1,0 +1,9 @@
+NGMM: ngmm_add_new_message_to_de_protect_list() called
+sbuf_write: sbuf_4_2, len = 137, rdptr = 0xb, wtptr = 0xb, tick = 68655
+[ASSERT] TXAS_SystemAssert Modem Assert: MM Task  PS CP assert in file nr_sec_al.c line 354 exp=(outputLength <= a_msg_Ptr->no_buffer_ptr) info=[buffer_len=4 error]
+[ASSERT] Modem Assert Exception on core: 0
+[SCRATCH] 0000  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0010  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0020  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0030  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[HEXDUMP ASSERT] 0000  89 00 00 00 06 00 00 00 00 00 00 00 ff ff ff ff  ................

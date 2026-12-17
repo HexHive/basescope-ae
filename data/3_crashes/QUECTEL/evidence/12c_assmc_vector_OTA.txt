@@ -1,0 +1,20 @@
+=== finding 13 OTA reproduction (AS SecurityModeCommand path) ===
+seed: bughunt_2026_08_14_seeds/2869e68a2ae40db67d31fa59833ce261.bsfz
+word: NAS SMC -> RegistrationAccept[0x7A x19] -> AS SecurityModeCommand (post-registration)
+
+--- run 1 (cand13b) ---
+[14:40:51] === armed attach ===
+[14:41:44]     t=15s AT=<SILENT -- CP asserted>
+--- slots served ---
+*** NAS INJECTION SEQ *** serving message 2/2
+--- asserts ---
+[14:42:17] DUT: CPIN=<silent>
+
+--- run 2 (cand13c), assert captured on the re-run ---
+[14:52:17] === armed attach ===
+[14:53:09]     t=15s AT=<SILENT -- CP asserted>
+--- slots served ---
+*** NAS INJECTION SEQ *** serving message 2/2
+--- asserts ---
+[ASSERT] TXAS_SystemAssert Modem Assert: MM Task  PS CP assert in file PS/sdi/osa/threadx/src/osa_threadx_buff_mgr.c line 1035 exp=Writing in buffer memory  beyond the allocated size info=[]
+[14:53:43] DUT: CPIN=<silent>

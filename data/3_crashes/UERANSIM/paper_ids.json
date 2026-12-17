@@ -1,0 +1,107 @@
+{
+ "_README": [
+  "PAPER_MAPPING.md (one level up), in a form a script can read.  That file is the AUTHORITY",
+  "and this one is derived from it; if they disagree, PAPER_MAPPING.md is right and this",
+  "needs fixing.",
+  "",
+  "KEYED ON POC FILE NAME (no extension), which is what scripts/state_trigger.py has.  A POC",
+  "with no entry gets no ID and is reported as `?:<name>` -- visible, never silently",
+  "renamed.  Several POCs may carry the SAME paper id: the paper counts defects, and two",
+  "files can be one defect (see the footnotes in PAPER_MAPPING.md).",
+  "",
+  "`paper_state` is the State column of tab:bugs_found -- what the paper CLAIMS.  It is",
+  "printed next to the measurement so the two can be compared; nothing computes from it."
+ ],
+ "table": "tab:bugs_found",
+ "by_poc": {
+  "3_integer_overflow_eap_code_patched_no_crash": {
+   "paper": "U3",
+   "desc": "Integer overflow parsing AuthenticationRequest (PATCHED build)",
+   "type": "Integer Overflow",
+   "paper_state": "101/101"
+  },
+  "5_pdu_session_release_constrained_out_of_bounds": {
+   "paper": "U5",
+   "desc": "OOB access in 5GSM PDUSessionEstablishmentReject",
+   "type": "Constrained Read",
+   "paper_state": "18/101"
+  },
+  "8_heap_buffer_overflow_nas_sm_pdu_session_estab_vqos_flow_param": {
+   "paper": "U12",
+   "desc": "NAS SM PDUSessEstabRequest vQoS flow parameters",
+   "type": "Buffer Overflow",
+   "paper_state": "71/101"
+  },
+  "9_config_update_cmd_operator_defined_category_def_heap_buffer_overflow": {
+   "paper": "U9",
+   "desc": "ConfigUpdateCmd IE OperatorDefinedAccCatDefinitions",
+   "type": "Buffer Overflow",
+   "paper_state": "101/101"
+  },
+  "10_invalid_args_for_read_octet_patched_no_crash": {
+   "paper": "U10",
+   "desc": "Invalid arguments to read_octet (PATCHED build)",
+   "type": "Buffer Overread",
+   "paper_state": "71/101"
+  },
+  "11_heap_buffer_overflow_nas_ie_operator_defined_access_category_definitions": {
+   "paper": "U11",
+   "desc": "NAS IE OperatorDefinedAccessCategoryDefinitions",
+   "type": "Buffer Overflow",
+   "paper_state": "101/101"
+  },
+  "12_NPD_Registration_result": {
+   "paper": null,
+   "desc": "not in the paper",
+   "type": "Null-Ptr.-Deref.",
+   "paper_state": null
+  },
+  "13_HBO_iesor_transparent_container": {
+   "paper": null,
+   "desc": "not in the paper",
+   "type": "Buffer Overflow",
+   "paper_state": null
+  },
+  "14_HBO_5gs_mobile_id": {
+   "paper": null,
+   "desc": "not in the paper",
+   "type": "Buffer Overflow",
+   "paper_state": null
+  },
+  "15_HBO_protocol_configuration_options": {
+   "paper": null,
+   "desc": "not in the paper (candidate for U8 -- unresolved)",
+   "type": "Buffer Overflow",
+   "paper_state": null
+  },
+  "16_HBO_pdu_sess_reactivation_result": {
+   "paper": null,
+   "desc": "not in the paper",
+   "type": "Buffer Overflow",
+   "paper_state": null
+  },
+  "17_NPD_sib1_bitstring_null_buf": {
+   "paper": null,
+   "desc": "U13a/U13b of 17-19_FINDINGS.md -- not in the paper",
+   "type": "Null-Ptr.-Deref.",
+   "paper_state": null
+  },
+  "18_HBO_nas_ie_nssai": {
+   "paper": null,
+   "desc": "U14 of 17-19_FINDINGS.md -- not in the paper",
+   "type": "Buffer Overflow",
+   "paper_state": null
+  },
+  "19_HBO_nas_ie_gprs_timer2": {
+   "paper": null,
+   "desc": "U15 of 17-19_FINDINGS.md -- not in the paper",
+   "type": "Buffer Overflow",
+   "paper_state": null
+  }
+ },
+ "paper_rows_without_a_poc": {
+  "U6": "Unchecked EAP presence in NAS Messages (write-up only, merged upstream)",
+  "U7": "Unexpected missing SIB1 BarringInfo (write-up only, merged upstream)",
+  "U8": "Buffer overread parsing ConfigurationUpdateCommand (no PoC identified)"
+ }
+}

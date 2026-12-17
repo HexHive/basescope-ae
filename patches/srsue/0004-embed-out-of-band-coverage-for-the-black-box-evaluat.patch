@@ -1,0 +1,266 @@
+From 9a61cdf77c3147da1bd156b00574ef06bf89d23a Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Tue, 11 Aug 2026 23:26:15 +0200
+Subject: [PATCH 4/4] embed: out-of-band coverage for the black-box evaluation
+ arms
+
+The baseline and grammar arms must run WITHOUT coverage feedback, but their coverage
+still has to be measured or they cannot be plotted against the guided arms.  Each exec
+now lets the target fill AFL's map as usual, folds it into a virgin-bits map, and then
+WIPES the real map, preserving bytes 0..3 so afl-fuzz does not conclude the target is
+uninstrumented.  bb_edges() skips the same 4 bytes so the marker is not counted.
+
+Virgin bits are a MAP_SHARED anonymous mapping created in the forkserver PARENT before
+__AFL_INIT(), so every exec child folds into the same memory.  A private mapping would
+reset on each fork and every exec would look like it discovered the whole map.
+
+In C rather than Python: the pre-embed executor (afl_run.py) did this per exec in
+Python, which costs single-digit ms on a 64k map -- a 10-30%% tax on exactly the arms
+being compared against the others.
+
+Signed-off-by: dev <dev@local>
+---
+ srsue/src/embed/ue_bridge.cpp     |  25 +++++
+ srsue/src/embed/ue_bridge.hpp     |   2 +
+ srsue/src/embed/ue_forkserver.cpp | 149 ++++++++++++++++++++++++++++++
+ 3 files changed, 176 insertions(+)
+
+diff --git a/srsue/src/embed/ue_bridge.cpp b/srsue/src/embed/ue_bridge.cpp
+index 5f32b5ad1..841fc499f 100644
+--- a/srsue/src/embed/ue_bridge.cpp
++++ b/srsue/src/embed/ue_bridge.cpp
+@@ -132,6 +132,26 @@ static PyObject *m_map_reattach(PyObject *, PyObject *)
+     Py_RETURN_NONE;
+ }
+ 
++static PyObject *m_bb_init(PyObject *, PyObject *args)
++{
++    Py_ssize_t map_size = 0;
++    if (!PyArg_ParseTuple(args, "n", &map_size))
++        return nullptr;
++    if (map_size <= 0)
++    {
++        PyErr_SetString(PyExc_ValueError, "map_size must be > 0");
++        return nullptr;
++    }
++    return PyBool_FromLong(ue_embed::bb_init(static_cast<std::size_t>(map_size)) ? 1 : 0);
++}
++
++static PyObject *m_bb_finish(PyObject *, PyObject *)
++{
++    int hnb = 0, edges = 0, seq = 0;
++    ue_embed::bb_finish(&hnb, &edges, &seq);
++    return Py_BuildValue("(iii)", hnb, edges, seq);
++}
++
+ static PyObject *m_child_exit(PyObject *, PyObject *args)
+ {
+     int code = 0;
+@@ -153,6 +173,11 @@ static PyMethodDef ue_bridge_methods[] = {
+     {"mint_node", m_mint_node, METH_VARARGS, "park a snapshot node HERE, keeping the caller alive: mint_node(sock) -> True in a resumed grandchild, False in the caller"},
+     {"map_detach", m_map_detach, METH_NOARGS, "divert AFL coverage to a private buffer"},
+     {"map_reattach", m_map_reattach, METH_NOARGS, "restore AFL coverage to the real map"},
++    {"bb_init", m_bb_init, METH_VARARGS,
++     "black-box arms: allocate shared virgin bits -- bb_init(map_size) -> bool.  Call in the "
++     "forkserver PARENT, before __AFL_INIT(), so every exec child shares one map"},
++    {"bb_finish", m_bb_finish, METH_NOARGS,
++     "fold this exec's coverage into virgin bits, then wipe AFL's map -> (hnb, edges, seq)"},
+     {"child_exit", m_child_exit, METH_VARARGS, "exit a forkserver child with a verdict code"},
+     {nullptr, nullptr, 0, nullptr},
+ };
+diff --git a/srsue/src/embed/ue_bridge.hpp b/srsue/src/embed/ue_bridge.hpp
+index af41d1e04..ed63a63d9 100644
+--- a/srsue/src/embed/ue_bridge.hpp
++++ b/srsue/src/embed/ue_bridge.hpp
+@@ -41,6 +41,8 @@ void fork_promote(const char *);
+ bool mint_node(const char *);   // park a node HERE keeping the caller alive (see .cpp)
+ void afl_map_detach();          // divert coverage to a private buffer (mint drive)
+ void afl_map_reattach();
++bool bb_init(std::size_t map_size);   // black-box arms: start out-of-band coverage
++void bb_finish(int *hnb, int *edges, int *seq); // fold this exec in, then blind afl-fuzz
+ void child_exit(int code);
+ bool is_node();
+ 
+diff --git a/srsue/src/embed/ue_forkserver.cpp b/srsue/src/embed/ue_forkserver.cpp
+index bd385bf12..2f878a28a 100644
+--- a/srsue/src/embed/ue_forkserver.cpp
++++ b/srsue/src/embed/ue_forkserver.cpp
+@@ -6,6 +6,7 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#include <sys/mman.h>
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #include <sys/wait.h>
+@@ -15,6 +16,9 @@
+ // repointed at the shared segment inside __AFL_INIT(), so anything forked BEFORE that would
+ // record coverage nowhere afl-fuzz can see it -- see the guard in mint_node().
+ extern "C" uint8_t *__afl_area_ptr;
++// The REAL size of that map.  AFL++ sets it while starting the forkserver, i.e. inside
++// __AFL_INIT() -- so it is still 0 when bb_init() runs and must be read per exec instead.
++extern "C" uint32_t __afl_map_size;
+ #endif
+ 
+ #include "ue_bridge.hpp"
+@@ -208,6 +212,157 @@ void afl_map_reattach()
+ #endif
+ }
+ 
++// ---------------------------------------------------------------------------------------
++// BLACK-BOX COVERAGE (the `baseline` and `grammar` evaluation arms).
++//
++// Those arms must run WITHOUT coverage feedback, but their coverage still has to be
++// measured or they cannot be plotted against the coverage-guided arms.  So each exec:
++//   1. lets the target fill AFL's real map as usual,
++//   2. classifies it into AFL's count buckets and folds it into a virgin-bits map,
++//   3. WIPES the real map, preserving bytes 0..3.
++// afl-fuzz then sees a map that never changes -> no feedback, no queue growth.  Preserving
++// the first 4 bytes is what stops it concluding "No instrumentation detected" and aborting;
++// bb_edges() skips them for the same reason, so the marker is not counted as coverage.
++//
++// virgin bits live in a MAP_SHARED anonymous mapping created in the forkserver PARENT
++// before __AFL_INIT(), so every exec child writes into the SAME memory and discoveries
++// accumulate across execs.  A private mapping would reset every fork -- each exec would
++// look like it found the whole map, and edges_found would be noise.
++//
++// Ported from the pre-embed executor (afl_run.py, removed in 7d8d1733) which did this in
++// Python in its own forkserver parent.  Here it is per-exec work in C: the same loop in
++// Python cost single-digit ms per exec, a 10-30% tax on exactly the arms being compared.
++static uint8_t *g_bb_virgin = nullptr;      // MAP_SHARED, survives fork
++static uint8_t *g_bb_trace = nullptr;       // private scratch
++static size_t g_bb_cap = 0;                 // size of those buffers, NOT of AFL's map
++// Queue sequence number.  ALSO shared: every exec is a fresh fork, so a counter in the
++// child restarts at 0 each time and every entry is written as id:000000 -- two execs in
++// the same millisecond then produce the same filename and one silently overwrites the
++// other, losing a coverage data point.
++static uint32_t *g_bb_seq = nullptr;
++
++// AFL's map is NOT 64k: afl-fuzz sizes it to the target's edge count (31069 for ueransim
++// here).  Reading or memset'ing 64k over a 31k shared segment corrupts memory past it, on
++// every exec, in exactly the two arms this code exists for.  So take the size from AFL --
++// but only once it has been set, which is after __AFL_INIT(), i.e. not at bb_init() time.
++#ifdef UE_FUZZ_AFL
++static size_t bb_map_size()
++{
++    size_t n = __afl_map_size ? static_cast<size_t>(__afl_map_size) : (1u << 16);
++    return n > g_bb_cap ? g_bb_cap : n;
++}
++#endif
++
++// AFL's count_class_lookup8: hit counts collapse to buckets so 1000 vs 1001 hits is not
++// "new coverage".
++// Guarded exactly like bb_map_size() above, and for the same reason: the ONLY caller
++// is bb_finish's loop, itself inside #ifdef UE_FUZZ_AFL.  Without this guard a build
++// WITHOUT UE_FUZZ_AFL compiles the definition with no use and -Werror=unused-function
++// fails it.
++#ifdef UE_FUZZ_AFL
++static uint8_t bb_classify(uint8_t v)
++{
++    if (v == 0) return 0;
++    if (v == 1) return 1;
++    if (v == 2) return 2;
++    if (v == 3) return 4;
++    if (v <= 7) return 8;
++    if (v <= 15) return 16;
++    if (v <= 31) return 32;
++    if (v <= 127) return 64;
++    return 128;
++}
++#endif
++
++// cap: how much to allocate.  Generous on purpose -- the real map size is not known yet
++// (see bb_map_size), so we size for any target and use only the first bb_map_size() bytes.
++bool bb_init(size_t cap)
++{
++#ifdef UE_FUZZ_AFL
++    if (g_bb_virgin)
++        return true;
++    if (!cap)
++        cap = 1u << 20;
++    void *m = mmap(nullptr, cap, PROT_READ | PROT_WRITE,
++                   MAP_SHARED | MAP_ANONYMOUS, -1, 0);
++    if (m == MAP_FAILED)
++        return false;
++    memset(m, 0xFF, cap);
++    void *c = mmap(nullptr, sizeof(uint32_t), PROT_READ | PROT_WRITE,
++                   MAP_SHARED | MAP_ANONYMOUS, -1, 0);
++    g_bb_trace = static_cast<uint8_t *>(malloc(cap));
++    if (!g_bb_trace || c == MAP_FAILED)
++    {
++        munmap(m, cap);
++        return false;
++    }
++    *static_cast<uint32_t *>(c) = 0;
++    g_bb_seq = static_cast<uint32_t *>(c);
++    g_bb_virgin = static_cast<uint8_t *>(m);
++    g_bb_cap = cap;
++    return true;
++#else
++    (void)cap;
++    return false;
++#endif
++}
++
++// Fold this exec's map into virgin bits, then blind AFL.  Returns:
++//   hnb  0 = nothing new, 1 = new hit count, 2 = a previously-unseen edge
++//   edges = distinct edges discovered so far (bytes touched in virgin, header excluded)
++void bb_finish(int *hnb, int *edges, int *seq)
++{
++    *hnb = 0;
++    *edges = 0;
++    *seq = 0;
++#ifdef UE_FUZZ_AFL
++    if (!g_bb_virgin || !__afl_area_ptr)
++        return;
++    const size_t n = bb_map_size();
++    for (size_t i = 0; i < n; i++)
++        g_bb_trace[i] = bb_classify(__afl_area_ptr[i]);
++
++    int ret = 0;
++    for (size_t i = 0; i < n; i++)
++    {
++        uint8_t cur = g_bb_trace[i];
++        if (!cur)
++            continue;
++        uint8_t vir = g_bb_virgin[i];
++        if (!(cur & vir))
++            continue;                       // nothing this byte can contribute
++        if (ret < 2)
++            ret = (vir == 0xFF) ? 2 : 1;    // pristine byte => a brand new edge
++        g_bb_virgin[i] = static_cast<uint8_t>(vir & ~cur);
++    }
++    *hnb = ret;
++
++    int found = 0;
++    for (size_t i = 4; i < n; i++)          // skip the preserved header bytes
++        if (g_bb_virgin[i] != 0xFF)
++            found++;
++    *edges = found;
++
++    // Blind afl-fuzz: wipe the map, then plant ONE constant byte.
++    //
++    // The marker is not decoration.  afl-fuzz zeroes the map before every exec and
++    // perform_dry_run() aborts with "No instrumentation detected" if the map comes back
++    // empty (afl-fuzz-init.c:1312) -- which an all-zero wipe guarantees.  The pre-embed
++    // version preserved the target's own first 4 bytes instead, but those are whatever
++    // THIS exec's instrumentation happened to write there and are frequently zero, so it
++    // aborted here on the first dry run.
++    //
++    // A constant byte is exactly what a black-box arm wants: identical for every input, so
++    // afl-fuzz sees no new coverage ever, keeps the seed corpus and never grows its queue,
++    // while bb_edges() (which skips the first 4 bytes) keeps the real numbers.
++    memset(__afl_area_ptr, 0, n);
++    __afl_area_ptr[0] = 1;
++
++    if (ret && g_bb_seq)
++        *seq = static_cast<int>(__atomic_fetch_add(g_bb_seq, 1, __ATOMIC_RELAXED));
++#endif
++}
++
+ // Park HERE as a re-usable snapshot node: bind the socket ONCE and keep accepting, so the
+ // node outlives each client.  (node_listen_accept above is the learner's single-client
+ // variant: it closes and unlinks after the first accept, because the SUL server holds that
+-- 
+2.55.0
+

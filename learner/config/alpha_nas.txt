@@ -1,0 +1,6 @@
+RRC-DLInformationTransfer-MM-AuthenticationRequest0
+RRC-DLInformationTransfer-MM-SecurityModeCommand3
+RRC-SecurityModeCommand
+RRC-DLInformationTransfer-MM-RegistrationAccept2
+RRC-DLInformationTransfer-MM-ConfigurationUpdateCommand2
+WAIT-30s

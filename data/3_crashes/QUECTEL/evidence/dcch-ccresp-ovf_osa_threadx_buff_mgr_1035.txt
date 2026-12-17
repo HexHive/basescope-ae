@@ -1,0 +1,9 @@
+*** DL-DCCH INJECTION FIRED *** PDU #5: replaced 54 bytes with 32 crafted
+*** DL-DCCH INJECTION SEQ#1 *** sent 202 crafted bytes on the next SN
+NRCFG: nrcfg_get_dc_type=0
+1400700416: sbuf_1168_512, len = 42240, rdptr = 0xb00, wtptr = 0xb00, tick = 21420544
+sbuf_write
+[ASSERT] TXAS_SystemAssert Modem Assert: NRRC Task  PS CP assert in file PS/sdi/osa/threadx/src/osa_threadx_buff_mgr.c line 1035 exp=Writing in buffer memory  beyond the allocated size info=[]
+[ASSERT] Modem Assert Exception on core: 0
+[SCRATCH] 0000  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0010  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA

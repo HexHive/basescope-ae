@@ -1,0 +1,15 @@
+{
+  "seeds": 69,
+  "states": 89,
+  "states_total": 99,
+  "outputs": 42,
+  "outputs_total": 42,
+  "input_types": 30,
+  "input_types_total": 30,
+  "input_symbols": 35,
+  "input_symbols_total": 52,
+  "missing_outputs": [],
+  "missing_input_types": [],
+  "gate_seeds": 6,
+  "avg_len": 2.9855072463768115
+}

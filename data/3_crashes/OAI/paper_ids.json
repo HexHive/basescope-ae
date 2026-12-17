@@ -1,0 +1,69 @@
+{
+ "_README": [
+  "PAPER_MAPPING.md (one level up), in a form a script can read.  That file is the AUTHORITY",
+  "and this one is derived from it; if they disagree, PAPER_MAPPING.md is right and this",
+  "needs fixing.",
+  "",
+  "KEYED ON POC FILE NAME (no extension), which is what scripts/state_trigger.py has.  A POC",
+  "with no entry gets no ID and is reported as `?:<name>` -- visible, never silently",
+  "renamed.  Several POCs may carry the SAME paper id: the paper counts defects, and two",
+  "files can be one defect (see the footnotes in PAPER_MAPPING.md).",
+  "",
+  "`paper_state` is the State column of tab:bugs_found -- what the paper CLAIMS.  It is",
+  "printed next to the measurement so the two can be compared; nothing computes from it."
+ ],
+ "table": "tab:bugs_found",
+ "by_poc": {
+  "5_incorrect_length_assumption_dl_nas_transport": {
+   "paper": "O5",
+   "desc": "Incorrect assumption about DLNASTransport length",
+   "type": "Buffer Overread",
+   "paper_state": "6/12"
+  },
+  "6_trigger_assert_on_incorrect_reg_accept_parsing": {
+   "paper": "O6",
+   "desc": "assert on RegistrationAccept message parsing",
+   "type": "Buffer Overread",
+   "paper_state": "6/12"
+  },
+  "7_crash_on_5g_empty_identity_type_encode": {
+   "paper": "O7",
+   "desc": "Encoding a reply w/ Identity Type 0",
+   "type": "Buffer Overflow",
+   "paper_state": "6/12"
+  },
+  "9_npd_on_dl_info_transfer_wo_dedicated_nas_execute_w_baseline_eq_1_env": {
+   "paper": "O9",
+   "desc": "Access of empty NAS payload in RRC DLInformationTransfer",
+   "type": "Null-Ptr.-Deref.",
+   "paper_state": "12/12"
+  },
+  "10_rrc_reconfiguration_npd": {
+   "paper": "O10",
+   "desc": "Unchecked RRCReconfig_v1560_IEs in RRC Reconfiguration",
+   "type": "Null-Ptr.-Deref.",
+   "paper_state": "12/12"
+  },
+  "11_index_out_of_bounds_nr_meas_id_to_add_modd_t": {
+   "paper": "O11",
+   "desc": "Constrained write for 6-bit MeasID in RRC Reconfiguration",
+   "type": "Constr. write",
+   "paper_state": "12/12"
+  },
+  "12_uaf_in_ue_capab_req_handling": {
+   "paper": "O12",
+   "desc": "Use-after-free for RRC UECapabilityRequest handling",
+   "type": "Use-after-free",
+   "paper_state": "12/12"
+  },
+  "13_HOB_pdu_sess_accept": {
+   "paper": null,
+   "desc": "heap overflow needing a PRE-CAMP UE -- in no paper row",
+   "type": "Buffer Overflow",
+   "paper_state": null
+  }
+ },
+ "paper_rows_without_a_poc": {
+  "O1": "Incorrect assumption about RegistrationReject length (write-up only)"
+ }
+}

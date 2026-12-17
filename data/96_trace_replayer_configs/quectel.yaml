@@ -1,0 +1,169 @@
+---
+config:
+    ue_crypto:
+        opc: "981d464c7c52eb6e5036234984ad0bcf"
+        ki: "5122250214c33e723a5dd523fc145fc0"
+        nas:
+          rand: "d733116a94d5e83a1f6ad03da15f9112"
+          autn:
+            autn_seq_xor_ak: "463396f1b2ec"
+            autn_amf: "8000"
+            autn_mac: "edabf4b7ba445996"
+          abba: "0000"
+          preferred_int_algo: 2
+          preferred_ciph_algo: 0
+    guami:
+        amf_set_id: 0x3FF # 10 bit
+        amf_pointer_id: 0x3F # 6 bit
+        amf_region_id: 0x0AA # 8
+    me:
+        imei: "353490069873319"
+        imeisv: "4370816125816151"
+        # imeisv: "3534900698733153" # Hard-coded from impl (send_security_mode_complete)
+        tmsi: 0xAAAA # 32 bit
+    usim:
+        supi: "001030123456747"
+    core:
+        mnc: "03"
+        mcc: "001"
+        tac: 0x0001
+        cell_id: "00000001"
+        req_rinmr: True
+
+target:
+    binary: "/data/94_cots_targets/quectel/modem_control/run.sh"
+    outofband: True
+    shim_adapter: "quectel"
+    safe_mode: True
+
+actions:
+    - out:
+          # ========================================================
+          # === INFO: This is where the RRC State Machine starts ===
+          # ========================================================
+          #- msg:
+          #      prot: "RRC"
+          #      type: "MIB"
+          #      # nested - optional (if omitted, the default is None)
+          - msg:
+                prot: "RRC"
+                type: "SIB1"
+    - in:
+          - msg:
+                prot: "RRC"
+                type: "SetupRequest"
+    - out:
+          - msg:
+                prot: "RRC"
+                type: "Setup"
+    - in:
+          - msg:
+                prot: "RRC"
+                type: "SetupComplete"
+
+                # ===========================================================
+                # === INFO: This is where the MM State Machine starts ===
+                # ===========================================================
+                nested:
+                    - msg:
+                          prot: "MM"
+                          type: "RegistrationRequest"
+
+    # TODO: We should omit RRC DL/ULInformation Transfer later
+    # from the uppermost layers. At some point they are just noise.
+    # For now, we do it simple, and optimize later.
+    - out:
+          - msg:
+                prot: "RRC"
+                type: "DLInformationTransfer"
+                nested:
+                    - msg:
+                          prot: "MM"
+                          type: "AuthenticationRequest0"
+    - in:
+          - msg:
+                prot: "RRC"
+                type: "ULInformationTransfer"
+                nested:
+                    - msg:
+                          prot: "MM"
+                          type: "AuthenticationResponse"
+    - out:
+          - msg:
+                prot: "RRC"
+                type: "DLInformationTransfer"
+                nested:
+                    - msg:
+                          prot: "MM"
+                          type: "SecurityModeCommand3"
+    - in:
+          - msg:
+                prot: "RRC"
+                type: "ULInformationTransfer"
+                nested:
+                    - msg:
+                          prot: "MM"
+                          type: "SecurityModeComplete"
+                          # Why do we have this nested msg here?
+                          # - Because the Core Network set the RINMR flag
+                          # - RINMR: Retransmission of the Registration Request
+                          # nested:
+                          #    - msg:
+                          #       prot: "MM"
+                          #       type: "RegistrationRequest"
+    - out:
+          - msg:
+                prot: "RRC"
+                type: "DLInformationTransfer"
+                nested:
+                    - msg:
+                          prot: "MM"
+                          type: "RegistrationAccept2"
+    - in:
+          - msg:
+                prot: "RRC"
+                type: "ULInformationTransfer"
+                nested:
+                    - msg:
+                          prot: "MM"
+                          type: "RegistrationComplete"
+
+          - msg:
+                prot: "RRC"
+                type: "ULInformationTransfer"
+                nested:
+                    - msg:
+                          prot: "MM"
+                          type: "ULNASTransport2"
+                          nested:
+                              # ===========================================================
+                              # === INFO: This is where the SM State Machine starts ===
+                              # ===========================================================
+                              - msg:
+                                    prot: "SM"
+                                    type: "PDUSessionEstablishmentRequest"
+
+    - out:
+          # I strongly believe, that this message is not needed
+          # TODO: lets test that later ;)
+          - msg:
+                prot: "RRC"
+                type: "DLInformationTransfer"
+                nested:
+                    - msg:
+                          prot: "MM"
+                          type: "ConfigurationUpdateCommand2"
+          - msg:
+                prot: "RRC"
+                type: "DLInformationTransfer"
+                nested:
+                    - msg:
+                          prot: "MM"
+                          type: "DLNASTransport2"
+                          nested:
+                              - msg:
+                                    prot: "SM"
+                                    type: "PDUSessionEstablishmentAccept"
+                              # We could have multiple nested messages, that are expected,
+                              # since NAS has a PayloadContainer and a NASContainer.
+                              # For reference see our parsing: (src/NAS/decoder.py:97-120)

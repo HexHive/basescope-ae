@@ -1,0 +1,1 @@
+["RRC-Release", "WAIT-10s", "WAIT-10s", "RRC-DLInformationTransfer-MM-AuthenticationReject0"]

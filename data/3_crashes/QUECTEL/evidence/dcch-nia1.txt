@@ -1,0 +1,9 @@
+nr_hal send sec req,sec_serving_num=1,context_index=15
+sbuf_write: sbuf_4_2, len = 115, rdptr = 0xb, wtptr = 0xb, tick = 67611
+[ASSERT] TXAS_SystemAssert Modem Assert: nr_hal_rx PS CP assert in file nr_hal.c line 1278 exp=0x80000000 < ouputPdu_Ptr->specificInfo info=[]
+[ASSERT] Modem Assert Exception on core: 1
+[SCRATCH] 0000  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0010  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0020  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0030  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[HEXDUMP ASSERT] 0000  73 00 00 00 06 00 00 00 00 00 00 00 ff ff ff ff  s...............

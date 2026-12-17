@@ -1,0 +1,14 @@
+=== h_P034_L064.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17696 map=6d60b0867b0c19ea
+=== h_P034_L068.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17679 map=c4b15e92519e9efc
+=== h_P034_L072.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17665 map=e6ce1db29523b82a
+=== h_P034_L076.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17696 map=6d60b0867b0c19ea
+=== h_P034_L080.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17703 map=3a070fab6162df60
+=== h_P034_L084.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17696 map=6d60b0867b0c19ea
+=== h_P034_L088.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17696 map=6d60b0867b0c19ea
+=== h_P034_L092.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17696 map=6d60b0867b0c19ea
+=== h_P034_L096.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17696 map=6d60b0867b0c19ea
+=== h_P034_L099.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17696 map=6d60b0867b0c19ea
+=== h_P037_L072.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17791 map=6fbda03643c599d5
+=== h_P037_L073.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17793 map=483179c4910ac8d2
+=== h_P070_L105.bsfz                         rep=0 status=0x00000000 sig=0 edges= 26236 map=15178fe316869ce2
+=== h_P070_L110.bsfz                         rep=0 status=0x00000006 sig=6 edges= 17597 map=ee80bb716e7c6d3b

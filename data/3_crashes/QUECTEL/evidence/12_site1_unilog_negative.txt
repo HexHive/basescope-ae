@@ -1,0 +1,12 @@
+# site 1 (UNILOG) -- replayed via the no-core gNB, all messages pre-security
+18
+Tx batches above; slog lines / aborts / asserts:
+340960
+aborts=0
+cp_asserts=0
+    --- security mode outcome ---
+[16:34:37]     (slog lines: 336309)
+[16:34:37] === 9. DUT alive? ===
+[16:34:37]     CPIN:   READY
+[16:34:38]     C5GREG: +C5GREG: 0,8
+[16:34:38] === done: /tmp/basescope/plan_unilog1 ===

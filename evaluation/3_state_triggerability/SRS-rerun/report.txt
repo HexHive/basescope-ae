@@ -1,0 +1,195 @@
+====================================================================================================
+STATE-DEPENDENT TRIGGERABILITY -- srsUE findings x learned state machine
+====================================================================================================
+
+model         : evaluation/1_active_learning_results/SRS/basescope/model_latest.dot
+model states  : 28   (this pass's denominator)
+strip mode    : head
+image         : srsue-fuzz:latest   <-- NOT the target default
+s0 is not a fresh UE  : it is reached by RRC-MIBSIB1+RRC-Setup, so every MIN DIST below is
+                        counted FROM a camped, RRC-connected UE
+states walked : 28  (usable 28, dropped 0)
+distinct UE state vectors over the usable walks: 23
+  (28 model states end on 23 distinct probe vectors.  NOT a contradiction: the
+   learner separates states by observed TRANSITIONS ({0x1:2->1}), this fingerprint
+   records final VALUES, so two states reached by different paths can end alike.)
+
+  TRIGGERABLE   states in which the finding fired: the UE corrupted memory (ASan,
+                SEGV, an abort)
+  ALL STATES    states walked and usable -- the denominator
+  MIN DIST      fewest transitions from s0 to a state where it fired.  s0 itself is 0,
+                so 0 means no walk is needed at all.
+
+FINDING                                        TRIGGERABLE ALL STATES MIN DIST
+--------------------------------------------------------------------------------
+S10:11_buffer_overflow_unchecked_bounds_on_spa          28         28        0
+S1:1_guti_type_confusion                                 0         28        -  <-- baseline did NOT fire
+S1:1b_guti_type_confusion_s_tmsi_heap_overflow          10         28        0
+--------------------------------------------------------------------------------
+
+ONE PAPER ROW, SEVERAL POCS -- the paper counts DEFECTS, so these rows are not
+independent evidence.  Read the group's number once (PAPER_MAPPING.md says which
+of the two carries the crash):
+  S1     1_guti_type_confusion  1b_guti_type_confusion_s_tmsi_heap_overflow
+
+LOG > TRIGGERABLE -- the UE's own log says it MISHANDLED the trigger in more
+states than any exit code flagged.  Where these disagree, the marker is usually
+the finding's own signal:
+  S1:1_guti_type_confusion                       LOG 10 vs  0 flagged   asn1-wrong-choice
+
+ANS > TRIGGERABLE means the UE still processed the trigger in states where it did
+not fire.  The histograms below say what the UE actually did in each:
+  S1:1_guti_type_confusion                                   flagged  0, answered 28
+  S1:1b_guti_type_confusion_s_tmsi_heap_overflow             flagged 10, answered 28
+
+COLD = the trigger fired with NO walk at all -- no camping, no RRC connection.
+For these the state count is NOT a measure of reach: the trigger has no
+precondition in this target, so every state trivially exposes it.  (The embed
+driver injects DL PDUs directly into RRC, so delivery itself needs no radio
+link; over the air an SRB would still be required.)
+  S10:11_buffer_overflow_unchecked_bounds_
+  S1:1b_guti_type_confusion_s_tmsi_heap_ov
+
+PER-FINDING STATE SETS
+
+  S10:11_buffer_overflow_unchecked_bounds_on_spare_rrc_security_mode_algorithms   [Unchecked Algorithm spare1 for RRC SecurityModeCommand]
+    fired  : 28/28   min 0 transitions from s0 (s0)
+             s0(d0) s1(d1) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d3) s9(d3) s10(d4) s11(d2) s12(d2) s13(d3) s14(d2) s15(d1) s16(d2) s17(d3) s18(d2) s19(d4) s20(d4) s21(d3) s22(d3) s23(d3) s24(d3) s25(d4) s26(d3) s27(d4)
+    quiet  : -
+    what the UE logged about the trigger:
+      19 states  integrity-fail       [rejected]
+    the UE's answer to the trigger:
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s8 *s13 *s16 *s19 *s24
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s17 *s18 *s22 *s25 *s26
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 *s2 *s3
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s9 *s10 *s27
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s11 *s12 *s15
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s1 *s4
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s14 *s21
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s5
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s6
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s7
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s20
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s23
+
+  S1:1_guti_type_confusion   [5G-GUTI type confusion in RegistrationAccept]
+    fired  :  0/28
+             -
+    quiet  : s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18 s19 s20 s21 s22 s23 s24 s25 s26 s27
+    what the UE logged about the trigger:
+      13 states  nas-wrong-state      [rejected]
+      10 states  asn1-wrong-choice    [mishandled]
+       7 states  integrity-fail       [rejected]
+    the UE's answer to the trigger:
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s9 s10 s16 s24 s27
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 s0 s1 s4
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s8 s13 s19
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s14 s15 s21
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s17 s22 s25
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s18 s23 s26
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 s2 s3
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s11 s12
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 s5
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s6
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s7
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s20
+
+  S1:1b_guti_type_confusion_s_tmsi_heap_overflow   [5G-GUTI type confusion, S-TMSI heap-overflow variant]
+    fired  : 10/28   min 0 transitions from s0 (s0)
+             s0(d0) s5(d2) s6(d3) s7(d4) s15(d1) s16(d2) s18(d2) s20(d4) s24(d3) s26(d3)
+    quiet  : s1 s2 s3 s4 s8 s9 s10 s11 s12 s13 s14 s17 s19 s21 s22 s23 s25 s27
+    what the UE logged about the trigger:
+      11 states  nas-wrong-state      [rejected]
+      10 states  asn1-wrong-choice    [mishandled]
+       7 states  integrity-fail       [rejected]
+    the UE's answer to the trigger:
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s8 s13 *s16 s19 *s24
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s17 *s18 s22 s25 *s26
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 s2 s3
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s9 s10 s27
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s11 s12 *s15
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 s1 s4
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s14 s21
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s5
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s6
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s7
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s20
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s23
+
+MINIMUM TRANSITIONS FROM s0 TO A FIRING STATE
+  S10:11_buffer_overflow_unchecked_bounds_        0
+  S1:1b_guti_type_confusion_s_tmsi_heap_ov        0
+
+BY WALK DEPTH -- firing cells / cells, over the 3 findings expected to fire
+  depth 0       2/3    67%
+  depth 1       5/12   42%
+  depth 2      10/21   48%
+  depth 3      13/30   43%
+  depth 4       8/18   44%
+
+PER-STATE COUNTS (how many findings does this state expose?)
+  s0     d0   2/ 3  S10:11_buffer_overflow_unchecked_bounds_ S1:1b_guti_type_confusion_s_tmsi_heap_ov
+  s1     d1   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s2     d1   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s3     d1   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s4     d2   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s5     d2   2/ 3  S10:11_buffer_overflow_unchecked_bounds_ S1:1b_guti_type_confusion_s_tmsi_heap_ov
+  s6     d3   2/ 3  S10:11_buffer_overflow_unchecked_bounds_ S1:1b_guti_type_confusion_s_tmsi_heap_ov
+  s7     d4   2/ 3  S10:11_buffer_overflow_unchecked_bounds_ S1:1b_guti_type_confusion_s_tmsi_heap_ov
+  s8     d3   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s9     d3   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s10    d4   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s11    d2   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s12    d2   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s13    d3   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s14    d2   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s15    d1   2/ 3  S10:11_buffer_overflow_unchecked_bounds_ S1:1b_guti_type_confusion_s_tmsi_heap_ov
+  s16    d2   2/ 3  S10:11_buffer_overflow_unchecked_bounds_ S1:1b_guti_type_confusion_s_tmsi_heap_ov
+  s17    d3   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s18    d2   2/ 3  S10:11_buffer_overflow_unchecked_bounds_ S1:1b_guti_type_confusion_s_tmsi_heap_ov
+  s19    d4   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s20    d4   2/ 3  S10:11_buffer_overflow_unchecked_bounds_ S1:1b_guti_type_confusion_s_tmsi_heap_ov
+  s21    d3   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s22    d3   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s23    d3   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s24    d3   2/ 3  S10:11_buffer_overflow_unchecked_bounds_ S1:1b_guti_type_confusion_s_tmsi_heap_ov
+  s25    d4   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+  s26    d3   2/ 3  S10:11_buffer_overflow_unchecked_bounds_ S1:1b_guti_type_confusion_s_tmsi_heap_ov
+  s27    d4   1/ 3  S10:11_buffer_overflow_unchecked_bounds_
+

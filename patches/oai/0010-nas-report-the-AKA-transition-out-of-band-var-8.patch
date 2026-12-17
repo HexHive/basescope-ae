@@ -1,0 +1,73 @@
+From 2630d8e4328f0df4912e96661aa55ec8f60a4e7a Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Sun, 16 Aug 2026 09:22:38 +0200
+Subject: [PATCH] nas: report the AKA transition out of band (var 8)
+
+OAI already reports seven state variables -- NAS security_container, guti,
+termination_procedure, and RRC nrRrcState, as_security_activated,
+reconfig_after_reestab, ra_trigger.  None of them fires on NAS authentication:
+as_security_activated is AS/RRC security, not AKA.
+
+So the learner sees a bare AuthenticationResponse with no annotation, cannot
+separate pre-auth from post-auth, and self-loops at the initial state.  No
+state-cover prefix ever gets past authentication, which is why OAI models
+plateau at 3-5 states and never reach PDU session establishment on the full
+alphabet, while srsue and UERANSIM do.
+
+derive_ue_keys() is that transition.  There was no key-set identifier or
+generation field to hook INSTRUMENT_ASSIGN onto -- the keys are bare byte
+arrays -- so add auth_generation and report it.
+
+SATURATED at 2 deliberately (0 = no keys, 1 = derived, 2 = re-derived).  A
+fuzzer replaying AuthenticationRequest would otherwise turn this into an
+unbounded counter, and the learner must then model one state per value -- the
+same failure that makes the QUECTEL output alphabet unbounded.
+
+Signed-off-by: dev <dev@local>
+---
+ openair3/NAS/NR_UE/nr_nas_msg.c | 12 ++++++++++++
+ openair3/NAS/NR_UE/nr_nas_msg.h |  5 +++++
+ 2 files changed, 17 insertions(+)
+
+diff --git a/openair3/NAS/NR_UE/nr_nas_msg.c b/openair3/NAS/NR_UE/nr_nas_msg.c
+index f8d87ba4fb..3dd6532ec2 100644
+--- a/openair3/NAS/NR_UE/nr_nas_msg.c
++++ b/openair3/NAS/NR_UE/nr_nas_msg.c
+@@ -679,6 +679,18 @@ void generateIdentityResponse(as_nas_info_t *initialNasMsg, uint8_t identitytype
+ static void generateAuthenticationResp(nr_ue_nas_t *nas, as_nas_info_t *initialNasMsg, uint8_t *buf)
+ {
+   derive_ue_keys(buf, nas);
++  /* The AKA step is the one protocol transition with no out-of-band signal: vars 1-7 cover
++     NAS security context, GUTI, termination, nrRrcState, AS security, reconfig and ra_trigger,
++     but nothing fires here.  Without it the learner cannot separate pre-auth from post-auth
++     and self-loops at the initial state, so no state-cover prefix ever gets past
++     authentication. */
++  {
++    uint32_t old_gen = nas->auth_generation;
++    uint32_t new_gen = (old_gen < 2) ? old_gen + 1 : 2;
++    if (old_gen != new_gen)
++      out_of_band_sig(8, old_gen, new_gen);
++    nas->auth_generation = new_gen;
++  }
+   OctetString res;
+   res.length = 16;
+   res.value = calloc(1, 16);
+diff --git a/openair3/NAS/NR_UE/nr_nas_msg.h b/openair3/NAS/NR_UE/nr_nas_msg.h
+index 0e324052ad..27ba8419ca 100644
+--- a/openair3/NAS/NR_UE/nr_nas_msg.h
++++ b/openair3/NAS/NR_UE/nr_nas_msg.h
+@@ -83,6 +83,11 @@ typedef struct {
+   uint8_t *registration_request_buf;
+   uint32_t registration_request_len;
+   instance_t UE_id;
++  /* AKA progress, for out-of-band state reporting.  Saturates at 2: 0 = no keys,
++     1 = derived once, 2 = re-derived.  Saturated so a fuzzer replaying
++     AuthenticationRequest cannot turn this into an unbounded counter, which the
++     learner would have to model as one state per value. */
++  uint32_t auth_generation;
+ } nr_ue_nas_t;
+ 
+ typedef enum fgs_protocol_discriminator_e {
+-- 
+2.55.0
+

@@ -1,0 +1,22 @@
+# trimmed from the raw run log: result lines, crit-hook records and the forkserver arm.
+# full logs (while the boxes last): hexhive010:/root/scratch/rc12/
+
+fork_server: armed pc=0x00000000 hits=1 fork_icount=0 end_pc=none budget=7500000000 alarm=60s buf=0x0 bufreg=-1 max=4096 input=/work/out/A_base/input.bin
+fork_server: ON-DEMAND arm requested at icount=571022618 (case milestone reached)
+fork_server: fork point reached (icount trigger) icount=571022619
+fork_server: 10 RAM block(s) made fork-inheritable
+fork_server: handshake sent, waiting for client
+### forkserver up
+=== v00_base.bsfz                            rep=0 status=0x00000006 sig=6 edges= 17909 map=6de3de7efc14521a
+    | CRASH hook=assert_failure category=assert severity=critical pc=0x8ffc6a1e cpu=0 hits=1
+    |   r0=0x8fab83f0 r1=0x8fab83b8 r2=0x0000040b r3=0x00000007 lr=0x8fab8327 sp=0x91146860
+    |   msg="Writing in buffer memory  beyond the allocated size" file="PS/sdi/osa/threadx/src/osa_threadx_buff_mgr.c" line=1035 icount=585203685
+=== v00_base.bsfz                            rep=1 status=0x00000006 sig=6 edges= 17909 map=6de3de7efc14521a
+    | CRASH hook=assert_failure category=assert severity=critical pc=0x8ffc6a1e cpu=0 hits=1
+    |   r0=0x8fab83f0 r1=0x8fab83b8 r2=0x0000040b r3=0x00000007 lr=0x8fab8327 sp=0x91146860
+    |   msg="Writing in buffer memory  beyond the allocated size" file="PS/sdi/osa/threadx/src/osa_threadx_buff_mgr.c" line=1035 icount=585203685
+=== v00_base.bsfz                            rep=2 status=0x00000006 sig=6 edges= 17909 map=6de3de7efc14521a
+    | CRASH hook=assert_failure category=assert severity=critical pc=0x8ffc6a1e cpu=0 hits=1
+    |   r0=0x8fab83f0 r1=0x8fab83b8 r2=0x0000040b r3=0x00000007 lr=0x8fab8327 sp=0x91146860
+    |   msg="Writing in buffer memory  beyond the allocated size" file="PS/sdi/osa/threadx/src/osa_threadx_buff_mgr.c" line=1035 icount=585203685
+fork_server: control pipe closed, exiting

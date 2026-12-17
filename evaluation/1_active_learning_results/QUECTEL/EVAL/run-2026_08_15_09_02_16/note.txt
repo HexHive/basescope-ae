@@ -1,0 +1,5 @@
+State w/ mem
+
+Last round complete before hitting 100k
+learner-1  | [round 8] states=426 execs=83822 symbols=1193578
+

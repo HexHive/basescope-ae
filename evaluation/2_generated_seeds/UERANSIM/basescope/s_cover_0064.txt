@@ -1,0 +1,1 @@
+["RRC-DLInformationTransfer-MM-RegistrationAccept0", "RRC-DLInformationTransfer-MM-AuthenticationRequest0", "RRC-DLInformationTransfer-MM-AuthenticationResult0"]

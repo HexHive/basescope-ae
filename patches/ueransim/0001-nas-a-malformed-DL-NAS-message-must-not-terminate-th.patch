@@ -1,0 +1,122 @@
+From a27f6743c128f772d02f67fa9c09bec4e76255db Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Tue, 11 Aug 2026 12:18:57 +0200
+Subject: [PATCH 1/4] nas: a malformed DL NAS message must not terminate the UE
+
+DecodeViaBuilder throws std::runtime_error("Bad constructed NAS message") on
+any unknown optional IEI, DecodeSmMessage/DecodePlainMmMessage throw on an
+unrecognised message type, and OctetView throws std::out_of_range on a short
+read.  Nothing in src/ue/nas catches, so one malformed downlink PDU takes the
+whole UE down through std::terminate -- a peer-triggerable remote kill, and
+the single biggest source of noise in the AFL campaigns.
+
+TS 24.501 7.6 requires unknown/erroneous protocol data to be ignored rather
+than acted on fatally.  Contain the throw inside nas::DecodeNasMessage so
+callers observe a null message, and null-check the five call sites: the two
+that dereferenced the result immediately (DL NAS Transport payload container,
+SMC-with-new-security-context) would otherwise trade an abort for a segfault,
+and the two DeepCopyMsg uplink sites now abort the transport instead.
+
+Signed-off-by: dev <dev@local>
+---
+ src/lib/nas/encode.cpp      | 23 ++++++++++++++++++++++-
+ src/ue/nas/mm/messaging.cpp | 13 ++++++++++++-
+ src/ue/nas/mm/transport.cpp |  5 +++++
+ 3 files changed, 39 insertions(+), 2 deletions(-)
+
+diff --git a/src/lib/nas/encode.cpp b/src/lib/nas/encode.cpp
+index 65cda4f..d128087 100644
+--- a/src/lib/nas/encode.cpp
++++ b/src/lib/nas/encode.cpp
+@@ -345,7 +345,7 @@ static SmMessage *DecodeSmMessage(const OctetView &stream, EMessageType messageT
+     }
+ }
+ 
+-std::unique_ptr<NasMessage> DecodeNasMessage(const OctetView &stream)
++static std::unique_ptr<NasMessage> DecodeNasMessageOrThrow(const OctetView &stream)
+ {
+     auto epd = static_cast<EExtendedProtocolDiscriminator>(stream.readI());
+     if (epd == EExtendedProtocolDiscriminator::MOBILITY_MANAGEMENT_MESSAGES)
+@@ -384,4 +384,25 @@ std::unique_ptr<NasMessage> DecodeNasMessage(const OctetView &stream)
+     }
+ }
+ 
++// A malformed DL NAS message must not be fatal.  The decoders above throw on anything they
++// cannot parse -- an unknown optional IEI ("Bad constructed NAS message"), an unrecognised
++// message type, or an OctetView read past the end (std::out_of_range) -- and NOTHING in
++// src/ue/nas catches, so a single bad downlink PDU terminates the whole UE via
++// std::terminate.  A peer that can kill the UE with one malformed message is itself the
++// defect; TS 24.501 7.6 requires unknown/erroneous protocol data to be ignored, not acted
++// on fatally.  Contain it here so every caller sees the failure as a null message and drops
++// the PDU, which is what they already do for the other undecodable cases (bad MAC, empty
++// PDU, wrong EPD).
++std::unique_ptr<NasMessage> DecodeNasMessage(const OctetView &stream)
++{
++    try
++    {
++        return DecodeNasMessageOrThrow(stream);
++    }
++    catch (const std::exception &)
++    {
++        return nullptr;
++    }
++}
++
+ } // namespace nas
+diff --git a/src/ue/nas/mm/messaging.cpp b/src/ue/nas/mm/messaging.cpp
+index 3ac2807..44e649a 100644
+--- a/src/ue/nas/mm/messaging.cpp
++++ b/src/ue/nas/mm/messaging.cpp
+@@ -142,6 +142,11 @@ EProcRc NasMm::sendNasMessage(const nas::PlainMmMessage &msg)
+             if (m_cmState == ECmState::CM_IDLE)
+             {
+                 auto copy = nas::utils::DeepCopyMsg(msg);
++                if (copy == nullptr)
++                {
++                    m_logger->err("NAS Transport aborted, uplink message could not be re-decoded");
++                    return EProcRc::STAY;
++                }
+                 if (HasNonCleartext(msg))
+                 {
+                     auto temporary =
+@@ -183,6 +188,11 @@ EProcRc NasMm::sendNasMessage(const nas::PlainMmMessage &msg)
+         if (IsInitialNasMessage(msg))
+         {
+             auto copy = nas::utils::DeepCopyMsg(msg);
++            if (copy == nullptr)
++            {
++                m_logger->err("NAS Transport aborted, initial message could not be re-decoded");
++                return EProcRc::STAY;
++            }
+             RemoveCleartextIEs((nas::PlainMmMessage &)*copy, {});
+ 
+             nas::EncodeNasMessage(*copy, pdu);
+@@ -234,7 +244,8 @@ void NasMm::receiveNasMessage(const nas::NasMessage &msg)
+     {
+         auto smcMsg = nas::DecodeNasMessage(OctetView{securedMm.plainNasMessage});
+ 
+-        if (smcMsg->epd != nas::EExtendedProtocolDiscriminator::MOBILITY_MANAGEMENT_MESSAGES ||
++        if (smcMsg == nullptr ||
++            smcMsg->epd != nas::EExtendedProtocolDiscriminator::MOBILITY_MANAGEMENT_MESSAGES ||
+             (((const nas::MmMessage &)(*smcMsg)).sht != nas::ESecurityHeaderType::NOT_PROTECTED) ||
+             (((const nas::PlainMmMessage &)(*smcMsg)).messageType != nas::EMessageType::SECURITY_MODE_COMMAND))
+         {
+diff --git a/src/ue/nas/mm/transport.cpp b/src/ue/nas/mm/transport.cpp
+index f8d964c..1d99103 100644
+--- a/src/ue/nas/mm/transport.cpp
++++ b/src/ue/nas/mm/transport.cpp
+@@ -55,6 +55,11 @@ void NasMm::receiveDlNasTransport(const nas::DlNasTransport &msg)
+ 
+     OctetView buff{msg.payloadContainer.data.data(), static_cast<size_t>(msg.payloadContainer.data.length())};
+     auto nasMessage = nas::DecodeNasMessage(buff);
++    if (nasMessage == nullptr)
++    {
++        m_logger->err("Undecodable payload container in DL NAS Transport, ignoring received message");
++        return;
++    }
+ 
+     if (nasMessage->epd != nas::EExtendedProtocolDiscriminator::SESSION_MANAGEMENT_MESSAGES)
+     {
+-- 
+2.55.0
+

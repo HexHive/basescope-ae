@@ -1,0 +1,42 @@
+From a24fcbafff1ca757b6f368b846ad230c7294336b Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Wed, 12 Aug 2026 11:04:04 +0200
+Subject: [PATCH 6/6] embed: RALPH_BS_PUMP_STATS -- count pump rounds per
+ injected message
+
+Signed-off-by: dev <dev@local>
+---
+ executables/embed/ue_glue.cpp | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/executables/embed/ue_glue.cpp b/executables/embed/ue_glue.cpp
+index 4c2cb79673..29dadb7d78 100644
+--- a/executables/embed/ue_glue.cpp
++++ b/executables/embed/ue_glue.cpp
+@@ -1,5 +1,7 @@
+ 
+ 
++#include <cstdio>
++#include <cstdlib>
+ #include <cstdint>
+ #include <mutex>
+ #include <vector>
+@@ -59,8 +61,14 @@ void pump()
+     static const int IDLE_ROUNDS = 64;
+     static const int MAX_ROUNDS = 100000;
+     int idle = 0;
+-    for (int i = 0; i < MAX_ROUNDS && idle < IDLE_ROUNDS; ++i)
++    int i = 0;
++    for (; i < MAX_ROUNDS && idle < IDLE_ROUNDS; ++i)
+         idle = g_pump_round() ? 0 : idle + 1;
++    // RALPH_BS_PUMP_STATS=1: how many rounds this pump actually took.  Hitting MAX_ROUNDS
++    // means the round kept reporting work and the loop never went idle -- at ~0.1ms a round
++    // that is ~10s for ONE injected message, which is what a slow query looks like.
++    if (getenv("RALPH_BS_PUMP_STATS"))
++        fprintf(stderr, "[pump] rounds=%d%s\n", i, (i >= MAX_ROUNDS) ? " HIT-MAX" : "");
+ }
+ 
+ std::vector<UlPdu> drain_ul()
+-- 
+2.55.0
+

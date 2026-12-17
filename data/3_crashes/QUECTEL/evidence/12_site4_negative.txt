@@ -1,0 +1,6 @@
+# site 4 (FUN_9032f200 @0x9032f250) -- faithful seed word, delivered 4/4, NO fault
+
+--- slots served ---
+*** NAS INJECTION SEQ *** serving message 4/4
+--- asserts ---
+[17:52:11] DUT: CPIN=READY

@@ -1,0 +1,127 @@
+From 9789c8f9e29821c1c316e1784f85ac8988e8bb63 Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Fri, 14 Aug 2026 18:46:34 +0200
+Subject: [PATCH] embed: wipe AFL's map at exit, not when fuzz_one returns
+
+The black-box arms (baseline, grammar) blind afl-fuzz by wiping its coverage
+map and planting one constant byte.  That wipe sat at the end of bb_finish,
+i.e. the moment fuzz_one returned -- but the exec does not end there.
+ue_embed_afl_run() still runs PyLong_AsLong, Py_DECREF and, decisively,
+std::fflush(nullptr) before _exit.
+
+Flushing is instrumented code.  srsUE flushes its logger there, srsUE logging
+is in the coverage allowlist, and how much it logs depends on the input, so
+every exec repopulated the just-wiped map with ~115 edges whose hit counts
+tracked the testcase.  afl-fuzz took that as feedback: queue grew 12 -> 18,
+"0.65% coverage achieved" in an arm defined by having none.  Reproduced twice,
+deterministically (6 new corpus items, 0.65% then 0.67%).
+
+UERANSIM and OAI showed AFL edges=1 -- the marker alone -- so the defect was
+invisible on two of the three UEs and would have shipped as a number.
+
+So split the wipe out of bb_finish into bb_blind() and call it as late as
+physically possible: after the flush, immediately before _exit.  bb_finish
+keeps the accounting (fold into virgin bits, count edges, bump the shared
+seq); bb_blind does nothing but blind afl-fuzz.  Out-of-band coverage is
+unaffected -- teardown edges were never folded into virgin bits and still are
+not, which is right, since they are not attributable to the input.
+
+Applied to all three UEs, not just srsUE: the exit path is identical in each,
+and the other two are one allowlist entry away from the same silent failure.
+
+Signed-off-by: dev <dev@local>
+---
+ src/embed/ue_bridge.hpp     |  3 ++-
+ src/embed/ue_embed.cpp      |  4 ++++
+ src/embed/ue_forkserver.cpp | 43 +++++++++++++++++++++++++------------
+ 3 files changed, 35 insertions(+), 15 deletions(-)
+
+diff --git a/src/embed/ue_bridge.hpp b/src/embed/ue_bridge.hpp
+index 9b44ddb..de1706e 100644
+--- a/src/embed/ue_bridge.hpp
++++ b/src/embed/ue_bridge.hpp
+@@ -42,7 +42,8 @@ bool mint_node(const char *);   // park a node HERE keeping the caller alive (se
+ void afl_map_detach();          // divert coverage to a private buffer (mint drive)
+ void afl_map_reattach();
+ bool bb_init(std::size_t map_size);   // black-box arms: start out-of-band coverage
+-void bb_finish(int *hnb, int *edges, int *seq); // fold this exec in, then blind afl-fuzz
++void bb_finish(int *hnb, int *edges, int *seq); // fold this exec into virgin bits
++void bb_blind();                // wipe AFL's map -- call LAST, after fflush, before _exit
+ void child_exit(int code);
+ bool is_node();
+ 
+diff --git a/src/embed/ue_embed.cpp b/src/embed/ue_embed.cpp
+index 738a981..d2b474d 100644
+--- a/src/embed/ue_embed.cpp
++++ b/src/embed/ue_embed.cpp
+@@ -60,6 +60,10 @@ static void ue_embed_afl_run()
+         PyErr_Print();
+ 
+     std::fflush(nullptr);
++    // AFTER the flush: flushing runs instrumented code (srsUE's logger), and
++    // anything instrumented that runs after the wipe is feedback afl-fuzz must
++    // not have in a black-box arm.  No-op unless bb_init() ran.
++    ue_embed::bb_blind();
+     _exit(static_cast<int>(code));
+ }
+ #endif
+diff --git a/src/embed/ue_forkserver.cpp b/src/embed/ue_forkserver.cpp
+index 8e06349..7983396 100644
+--- a/src/embed/ue_forkserver.cpp
++++ b/src/embed/ue_forkserver.cpp
+@@ -342,23 +342,38 @@ void bb_finish(int *hnb, int *edges, int *seq)
+             found++;
+     *edges = found;
+ 
+-    // Blind afl-fuzz: wipe the map, then plant ONE constant byte.
+-    //
++    if (ret && g_bb_seq)
++        *seq = static_cast<int>(__atomic_fetch_add(g_bb_seq, 1, __ATOMIC_RELAXED));
++#endif
++}
++
++
++// Wipe AFL's map and plant ONE constant byte, so afl-fuzz sees identical coverage for
++// every input.  SEPARATE from bb_finish, and called as late as physically possible --
++// after fflush, immediately before _exit -- because ANY instrumented code that runs after
++// the wipe repopulates the map and hands afl-fuzz real feedback.
++//
++// That is not hypothetical.  With the wipe at the end of bb_finish (i.e. when fuzz_one
++// returned), srsUE leaked 115 edges into every exec: std::fflush(nullptr) flushes the
++// logger, srsUE's logging is in the coverage allowlist, and how much it logs depends on
++// the input.  afl-fuzz duly grew its queue 12 -> 18 and reported 0.65% coverage in a
++// "black-box" arm -- measured, twice, deterministically.  UERANSIM and OAI showed only
++// the 1 marker byte, so the bug was invisible on two of three UEs.
++//
++// A black-box arm that quietly has feedback is the one failure mode that still produces a
++// plausible number, so this stays at the exit, not next to the accounting.
++void bb_blind()
++{
++#ifdef UE_FUZZ_AFL
++    if (!g_bb_virgin || !__afl_area_ptr)
++        return;
++    const size_t n = bb_map_size();
+     // The marker is not decoration.  afl-fuzz zeroes the map before every exec and
+-    // perform_dry_run() aborts with "No instrumentation detected" if the map comes back
+-    // empty (afl-fuzz-init.c:1312) -- which an all-zero wipe guarantees.  The pre-embed
+-    // version preserved the target's own first 4 bytes instead, but those are whatever
+-    // THIS exec's instrumentation happened to write there and are frequently zero, so it
+-    // aborted here on the first dry run.
+-    //
+-    // A constant byte is exactly what a black-box arm wants: identical for every input, so
+-    // afl-fuzz sees no new coverage ever, keeps the seed corpus and never grows its queue,
+-    // while bb_edges() (which skips the first 4 bytes) keeps the real numbers.
++    // perform_dry_run() aborts with "No instrumentation detected" if it comes back empty
++    // (afl-fuzz-init.c:1312) -- which an all-zero wipe guarantees.  bb_finish's edge count
++    // skips the first 4 bytes, so the marker is never counted as coverage.
+     memset(__afl_area_ptr, 0, n);
+     __afl_area_ptr[0] = 1;
+-
+-    if (ret && g_bb_seq)
+-        *seq = static_cast<int>(__atomic_fetch_add(g_bb_seq, 1, __ATOMIC_RELAXED));
+ #endif
+ }
+ 
+-- 
+2.55.0
+

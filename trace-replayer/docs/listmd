@@ -1,0 +1,23 @@
+Found bugs: 
+===========
+
+03 - 11 - pdu session bypass fault leading to segv
+09 - 00 - pdu session release w/o pdu session
+09 - 08 - bug in our fuzzer - cannot fill out the cause field!
+09 - 11 - pdu session relesee w/o pdu sesison
+10 - 11 - pdu session release w/o pdu session 
+10 - 13 - some list for access category definition leads to crashes (invalid length or so) MM
+
+discussion:
+===========
+
+=> How does LTO work -> show
+=> Mutator or something slows down a lot - 1.8exec/s per core --> 0.1 exec/s
+=> Why does AFL delete the crashes?
+=> How do i properly use the AFL features for master/slave?
+
+
+Writing:
+========
+
+=> Structure of design?

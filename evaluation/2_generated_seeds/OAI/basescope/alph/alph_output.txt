@@ -1,0 +1,22 @@
+EPSILON
+RRC-ReconfigurationComplete
+RRC-ReestablishmentComplete
+RRC-SecurityModeFailure
+RRC-UECapabilityInformation
+RRC-ULInformationTransfer-MM-AuthenticationResponse
+RRC-ULInformationTransfer-MM-AuthenticationResponse-INVAL
+RRC-ULInformationTransfer-MM-IdentityResponse
+RRC-ULInformationTransfer-MM-SecurityModeComplete
+STOP
+{0x1:0->1} RRC-ULInformationTransfer-MM-SecurityModeComplete
+{0x2:0->1} RRC-ULInformationTransfer-MM-RegistrationComplete+RRC-ULInformationTransfer-MM-ULNASTransport-SM-PDUSessionEstablishmentRequest
+{0x4:0->2;0x6:1->0} RRC-ReconfigurationComplete
+{0x4:0->2} RRC-ReconfigurationComplete
+{0x4:2->0} EPSILON
+{0x6:0->1} RRC-ReestablishmentComplete
+{0x6:1->0} RRC-ReconfigurationComplete
+{0x7:1->0;0x6:0->1} RRC-ReestablishmentComplete
+{0x8:0->1} RRC-ULInformationTransfer-MM-AuthenticationResponse
+{0x8:0->1} RRC-ULInformationTransfer-MM-AuthenticationResponse-INVAL
+{0x8:1->2} RRC-ULInformationTransfer-MM-AuthenticationResponse
+{0x8:1->2} RRC-ULInformationTransfer-MM-AuthenticationResponse-INVAL

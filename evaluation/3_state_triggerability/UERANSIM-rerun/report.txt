@@ -1,0 +1,818 @@
+====================================================================================================
+STATE-DEPENDENT TRIGGERABILITY -- UERANSIM findings x learned state machine
+====================================================================================================
+
+model         : evaluation/1_active_learning_results/UERANSIM/basescope/model_latest.dot
+model states  : 99   (this pass's denominator)
+strip mode    : head
+image         : ueransim-fuzz:latest   <-- NOT the target default
+s0 is not a fresh UE  : it is reached by RRC-MIBSIB1+RRC-Setup, so every MIN DIST below is
+                        counted FROM a camped, RRC-connected UE
+states walked : 99  (usable 98, dropped 1)
+  dropped     : s1(ABORT/ASan)
+distinct UE state vectors over the usable walks: 18
+  (98 model states end on 18 distinct probe vectors.  NOT a contradiction: the
+   learner separates states by observed TRANSITIONS ({0x1:2->1}), this fingerprint
+   records final VALUES, so two states reached by different paths can end alike.)
+
+  TRIGGERABLE   states in which the finding fired: the UE corrupted memory (ASan,
+                SEGV, an abort)
+  ALL STATES    states walked and usable -- the denominator
+  MIN DIST      fewest transitions from s0 to a state where it fired.  s0 itself is 0,
+                so 0 means no walk is needed at all.
+
+FINDING                                        TRIGGERABLE ALL STATES MIN DIST
+--------------------------------------------------------------------------------
+U10:10_invalid_args_for_read_octet_patched_no_           0         98        -  <-- PATCHED poc: expected clean
+U11:11_heap_buffer_overflow_nas_ie_operator_de          98         98        0
+?:12_NPD_Registration_result                            45         98        0
+?:13_HBO_iesor_transparent_container                    98         98        0
+?:14_HBO_5gs_mobile_id                                  98         98        0
+?:15_HBO_protocol_configuration_options                 85         98        0
+?:16_HBO_pdu_sess_reactivation_result                   98         98        0
+?:17_NPD_sib1_bitstring_null_buf                        98         98        0
+?:18_HBO_nas_ie_nssai                                   98         98        0
+?:19_HBO_nas_ie_gprs_timer2                             98         98        0
+U3:3_integer_overflow_eap_code_patched_no_cras           0         98        -  <-- PATCHED poc: expected clean
+U5:5_pdu_session_release_constrained_out_of_bo          26         98        0
+U12:8_heap_buffer_overflow_nas_sm_pdu_session_          85         98        0
+U9:9_config_update_cmd_operator_defined_catego          98         98        0
+U6:(no PoC in this directory)                       no PoC          -        -  <-- Unchecked EAP presence in NAS Messages (write-up only, merged upstream)
+U7:(no PoC in this directory)                       no PoC          -        -  <-- Unexpected missing SIB1 BarringInfo (write-up only, merged upstream)
+U8:(no PoC in this directory)                       no PoC          -        -  <-- Buffer overread parsing ConfigurationUpdateCommand (no PoC identified)
+--------------------------------------------------------------------------------
+The 3 row(s) marked `no PoC` are in the paper but have no reproducer here, so
+this tool cannot measure them either way -- their paper number came from
+somewhere else.  They are NOT zeros.
+
+ANS > TRIGGERABLE means the UE still processed the trigger in states where it did
+not fire.  The histograms below say what the UE actually did in each:
+  U10:10_invalid_args_for_read_octet_patched_no_crash        flagged  0, answered 98
+  ?:12_NPD_Registration_result                               flagged 45, answered 98
+  ?:15_HBO_protocol_configuration_options                    flagged 85, answered 98
+  U3:3_integer_overflow_eap_code_patched_no_crash            flagged  0, answered 98
+  U5:5_pdu_session_release_constrained_out_of_bounds         flagged 26, answered 98
+  U12:8_heap_buffer_overflow_nas_sm_pdu_session_estab_vqos_f flagged 85, answered 98
+
+CAMP-TRIGGER: for these the malformed message IS the camping (a bad SIB1), so
+there is nothing to strip and they are driven verbatim.  Only their COLD row is
+meaningful -- in any other state their own camping overwrites the walk, so the
+state count below measures re-camping, not reach:
+  ?:17_NPD_sib1_bitstring_null_buf                           cold: ABORT/ASan
+
+COLD = the trigger fired with NO walk at all -- no camping, no RRC connection.
+For these the state count is NOT a measure of reach: the trigger has no
+precondition in this target, so every state trivially exposes it.  (The embed
+driver injects DL PDUs directly into RRC, so delivery itself needs no radio
+link; over the air an SRB would still be required.)
+  ?:13_HBO_iesor_transparent_container
+  ?:17_NPD_sib1_bitstring_null_buf
+
+PER-FINDING STATE SETS
+
+  U10:10_invalid_args_for_read_octet_patched_no_crash   [Invalid arguments to read_octet (PATCHED build)]
+    fired  :  0/98
+             -
+    quiet  : s0 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18 s19 s20 s21 s22 s23 s24 s25 s26 s27 s28 s29 s30 s31 s32 s33 s34 s35 s36 s37 s38 s39 s40 s41 s42 s43 s44 s45 s46 s47 s48 s49 s50 s51 s52 s53 s54 s55 s56 s57 s58 s59 s60 s61 s62 s63 s64 s65 s66 s67 s68 s69 s70 s71 s72 s73 s74 s75 s76 s77 s78 s79 s80 s81 s82 s83 s84 s85 s86 s87 s88 s89 s90 s91 s92 s93 s94 s95 s96 s97 s98
+    the UE's answer to the trigger:
+      19 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s5 s24 s28 s31 s52 s54 s56 s58 s59 s63 s68 s69 s70 s71 s82 s89 s90 s91 s97
+      17 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s0 s3 s11 s27 s29 s33 s35 s36 s37 s46 s49 s74 s77 s80 s86 s87 s95
+       9 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s2 s8 s9 s10 s14 s15 s16 s76 s81
+       8 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s38 s42 s45 s47 s53 s64 s92 s93
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 s4 s6 s21 s25 s30 s55 s98
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 s7 s17 s18 s20 s50 s51
+       6 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s12 s13 s23 s32 s66 s67
+       5 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s22 s57 s75 s78 s84
+       4 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s39 s83 s94 s96
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s26 s34 s85
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s40 s41 s72
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s44 s48 s79
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s60 s62 s73
+       2 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s43 s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 s19
+       1 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 s88
+
+  U11:11_heap_buffer_overflow_nas_ie_operator_defined_access_category_definitions   [NAS IE OperatorDefinedAccessCategoryDefinitions]
+    fired  : 98/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s21(d4) s22(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s39(d4) s40(d5) s41(d5) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s57(d2) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s72(d4) s73(d4) s74(d1) s75(d3) s76(d2) s77(d2) s78(d3) s79(d5) s80(d3) s81(d2) s82(d3) s83(d4) s84(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s94(d3) s95(d2) s96(d4) s97(d4) s98(d4)
+    quiet  : -
+    the UE's answer to the trigger:
+      15 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s5 *s24 *s28 *s31 *s52 *s58 *s63 *s68 *s69 *s71 *s82 *s89 *s90 *s91 *s97
+      12 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s3 *s27 *s29 *s33 *s35 *s36 *s46 *s49 *s77 *s80 *s87 *s95
+      11 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s7 *s10 *s14 *s15 *s16 *s17 *s18 *s19 *s20 *s50 *s51
+      10 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s12 *s13 *s23 *s32 *s54 *s56 *s59 *s66 *s67 *s70
+       9 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s0 *s2 *s8 *s9 *s11 *s74 *s76 *s81 *s86
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s4 *s6 *s21 *s25 *s30 *s37 *s55 *s98
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s38 *s42 *s45 *s47 *s53 *s64
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s22 *s57 *s75 *s78 *s84
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s60 *s62 *s73 *s92 *s93
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s39 *s83 *s94 *s96
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s26 *s34 *s85
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s40 *s41 *s72
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s44 *s48 *s79
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s43 *s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s88
+
+  ?:12_NPD_Registration_result   [not in the paper]
+    fired  : 45/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s25(d3) s26(d2) s27(d2) s29(d2) s30(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s61(d4) s73(d4) s74(d1) s76(d2) s77(d2) s80(d3) s81(d2) s85(d3) s86(d2) s87(d3) s88(d3) s90(d3) s95(d2)
+    quiet  : s5 s6 s12 s13 s21 s22 s23 s24 s28 s31 s32 s38 s39 s40 s41 s42 s43 s44 s45 s52 s53 s54 s55 s56 s57 s58 s59 s60 s62 s63 s64 s65 s66 s67 s68 s69 s70 s71 s72 s75 s78 s79 s82 s83 s84 s89 s91 s92 s93 s94 s96 s97 s98
+    the UE's answer to the trigger:
+      19 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s5 s24 s28 s31 s52 s54 s56 s58 s59 s63 s68 s69 s70 s71 s82 s89 *s90 s91 s97
+      16 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s0 *s3 *s11 *s27 *s29 *s33 *s35 *s36 *s46 *s49 *s74 *s77 *s80 *s86 *s87 *s95
+      11 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s7 *s10 *s14 *s15 *s16 *s17 *s18 *s19 *s20 *s50 *s51
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s4 s6 s21 *s25 *s30 *s37 s55 s98
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s38 s42 s45 *s47 s53 s64 s92 s93
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s12 s13 s23 s32 s66 s67
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s39 s40 s41 s72 s83 s94
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s2 *s8 *s9 *s76 *s81
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s22 s57 s75 s78
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s26 *s34 *s85
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s44 *s48 s79
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s60 s62 *s73
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s43 s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s84
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s88
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s96
+
+  ?:13_HBO_iesor_transparent_container   [not in the paper]
+    fired  : 98/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s21(d4) s22(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s39(d4) s40(d5) s41(d5) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s57(d2) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s72(d4) s73(d4) s74(d1) s75(d3) s76(d2) s77(d2) s78(d3) s79(d5) s80(d3) s81(d2) s82(d3) s83(d4) s84(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s94(d3) s95(d2) s96(d4) s97(d4) s98(d4)
+    quiet  : -
+    the UE's answer to the trigger:
+      15 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s5 *s24 *s28 *s31 *s52 *s58 *s63 *s68 *s69 *s71 *s82 *s89 *s90 *s91 *s97
+      13 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s0 *s2 *s8 *s9 *s10 *s11 *s14 *s15 *s16 *s74 *s76 *s81 *s86
+      13 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s3 *s27 *s29 *s33 *s35 *s36 *s37 *s46 *s49 *s77 *s80 *s87 *s95
+      10 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s12 *s13 *s23 *s32 *s54 *s56 *s59 *s66 *s67 *s70
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s4 *s6 *s21 *s25 *s30 *s55 *s98
+       6 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s38 *s42 *s45 *s47 *s53 *s64
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s17 *s18 *s19 *s50 *s51
+       5 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s22 *s57 *s75 *s78 *s84
+       5 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s60 *s62 *s73 *s92 *s93
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s26 *s34 *s85
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s39 *s83 *s94
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s40 *s41 *s72
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s44 *s48 *s79
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s7 *s20
+       2 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s43 *s65
+       1 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s88
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s96
+
+  ?:14_HBO_5gs_mobile_id   [not in the paper]
+    fired  : 98/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s21(d4) s22(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s39(d4) s40(d5) s41(d5) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s57(d2) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s72(d4) s73(d4) s74(d1) s75(d3) s76(d2) s77(d2) s78(d3) s79(d5) s80(d3) s81(d2) s82(d3) s83(d4) s84(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s94(d3) s95(d2) s96(d4) s97(d4) s98(d4)
+    quiet  : -
+    the UE's answer to the trigger:
+      17 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s3 *s4 *s6 *s21 *s25 *s27 *s29 *s30 *s33 *s35 *s36 *s37 *s46 *s49 *s55 *s80 *s98
+      16 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 *s2 *s7 *s8 *s9 *s10 *s11 *s14 *s15 *s16 *s17 *s18 *s19 *s20 *s50 *s51
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s31 *s52 *s63 *s69 *s71 *s89 *s91 *s97
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s5 *s24 *s28 *s58 *s68 *s82 *s90
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s12 *s13 *s54 *s56 *s66
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s22 *s57 *s75 *s78 *s84
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s23 *s32 *s59 *s67 *s70
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s39 *s83 *s94 *s96
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s74 *s76 *s81 *s86
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s26 *s34 *s88
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s38 *s42 *s47
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s40 *s41 *s72
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s45 *s53 *s64
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s60 *s73 *s92
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s77 *s87 *s95
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s44 *s48
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s62 *s93
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s43
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s79
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s85
+
+  ?:15_HBO_protocol_configuration_options   [not in the paper (candidate for U8 -- unresolved)]
+    fired  : 85/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s73(d4) s74(d1) s76(d2) s77(d2) s79(d5) s80(d3) s81(d2) s82(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s95(d2) s97(d4) s98(d4)
+    quiet  : s21 s22 s39 s40 s41 s57 s72 s75 s78 s83 s84 s94 s96
+    the UE's answer to the trigger:
+      19 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s5 *s24 *s28 *s31 *s52 *s54 *s56 *s58 *s59 *s63 *s68 *s69 *s70 *s71 *s82 *s89 *s90 *s91 *s97
+      17 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s0 *s3 *s11 *s27 *s29 *s33 *s35 *s36 *s37 *s46 *s49 *s74 *s77 *s80 *s86 *s87 *s95
+       9 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s2 *s8 *s9 *s10 *s14 *s15 *s16 *s76 *s81
+       8 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s38 *s42 *s45 *s47 *s53 *s64 *s92 *s93
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s4 *s6 s21 *s25 *s30 *s55 *s98
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s7 *s17 *s18 *s20 *s50 *s51
+       6 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s12 *s13 *s23 *s32 *s66 *s67
+       5 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s22 s57 s75 s78 s84
+       4 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s39 s83 s94 s96
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s26 *s34 *s85
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s40 s41 s72
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s44 *s48 *s79
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s60 *s62 *s73
+       2 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s43 *s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s19
+       1 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s88
+
+  ?:16_HBO_pdu_sess_reactivation_result   [not in the paper]
+    fired  : 98/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s21(d4) s22(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s39(d4) s40(d5) s41(d5) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s57(d2) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s72(d4) s73(d4) s74(d1) s75(d3) s76(d2) s77(d2) s78(d3) s79(d5) s80(d3) s81(d2) s82(d3) s83(d4) s84(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s94(d3) s95(d2) s96(d4) s97(d4) s98(d4)
+    quiet  : -
+    the UE's answer to the trigger:
+      17 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s5 *s24 *s28 *s31 *s52 *s58 *s59 *s63 *s68 *s69 *s70 *s71 *s82 *s89 *s90 *s91 *s97
+      14 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s3 *s27 *s29 *s33 *s35 *s36 *s46 *s49 *s74 *s77 *s80 *s86 *s87 *s95
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s4 *s6 *s21 *s25 *s30 *s55 *s98
+       7 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s38 *s42 *s45 *s47 *s53 *s64 *s93
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s7 *s17 *s18 *s20 *s50 *s51
+       6 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s12 *s13 *s23 *s32 *s66 *s67
+       5 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s2 *s8 *s9 *s76 *s81
+       5 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s22 *s57 *s75 *s78 *s84
+       4 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s10 *s14 *s15 *s16
+       4 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s39 *s83 *s94 *s96
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s0 *s11 *s37
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s26 *s34 *s85
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s40 *s41 *s72
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s44 *s48 *s79
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s60 *s62 *s73
+       2 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s43 *s65
+       2 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s54 *s56
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s19
+       1 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s88
+       1 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s92
+
+  ?:17_NPD_sib1_bitstring_null_buf   [U13a/U13b of 17-19_FINDINGS.md -- not in the paper]
+    fired  : 98/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s21(d4) s22(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s39(d4) s40(d5) s41(d5) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s57(d2) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s72(d4) s73(d4) s74(d1) s75(d3) s76(d2) s77(d2) s78(d3) s79(d5) s80(d3) s81(d2) s82(d3) s83(d4) s84(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s94(d3) s95(d2) s96(d4) s97(d4) s98(d4)
+    quiet  : -
+    the UE's answer to the trigger:
+      17 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s3 *s4 *s6 *s21 *s25 *s27 *s29 *s30 *s33 *s35 *s36 *s37 *s46 *s49 *s55 *s80 *s98
+      16 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 *s2 *s7 *s8 *s9 *s10 *s11 *s14 *s15 *s16 *s17 *s18 *s19 *s20 *s50 *s51
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s31 *s52 *s63 *s69 *s71 *s89 *s91 *s97
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s5 *s24 *s28 *s58 *s68 *s82 *s90
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s12 *s13 *s54 *s56 *s66
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s22 *s57 *s75 *s78 *s84
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s23 *s32 *s59 *s67 *s70
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s39 *s83 *s94 *s96
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s74 *s76 *s81 *s86
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s26 *s34 *s88
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s38 *s42 *s47
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s40 *s41 *s72
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s45 *s53 *s64
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s60 *s73 *s92
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s77 *s87 *s95
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s44 *s48
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s62 *s93
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s43
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s79
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s85
+
+  ?:18_HBO_nas_ie_nssai   [U14 of 17-19_FINDINGS.md -- not in the paper]
+    fired  : 98/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s21(d4) s22(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s39(d4) s40(d5) s41(d5) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s57(d2) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s72(d4) s73(d4) s74(d1) s75(d3) s76(d2) s77(d2) s78(d3) s79(d5) s80(d3) s81(d2) s82(d3) s83(d4) s84(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s94(d3) s95(d2) s96(d4) s97(d4) s98(d4)
+    quiet  : -
+    the UE's answer to the trigger:
+      17 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s3 *s4 *s6 *s21 *s25 *s27 *s29 *s30 *s33 *s35 *s36 *s37 *s46 *s49 *s55 *s80 *s98
+      16 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 *s2 *s7 *s8 *s9 *s10 *s11 *s14 *s15 *s16 *s17 *s18 *s19 *s20 *s50 *s51
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s31 *s52 *s63 *s69 *s71 *s89 *s91 *s97
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s5 *s24 *s28 *s58 *s68 *s82 *s90
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s12 *s13 *s54 *s56 *s66
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s22 *s57 *s75 *s78 *s84
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s23 *s32 *s59 *s67 *s70
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s39 *s83 *s94 *s96
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s74 *s76 *s81 *s86
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s26 *s34 *s88
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s38 *s42 *s47
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s40 *s41 *s72
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s45 *s53 *s64
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s60 *s73 *s92
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s77 *s87 *s95
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s44 *s48
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s62 *s93
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s43
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s79
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s85
+
+  ?:19_HBO_nas_ie_gprs_timer2   [U15 of 17-19_FINDINGS.md -- not in the paper]
+    fired  : 98/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s21(d4) s22(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s39(d4) s40(d5) s41(d5) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s57(d2) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s72(d4) s73(d4) s74(d1) s75(d3) s76(d2) s77(d2) s78(d3) s79(d5) s80(d3) s81(d2) s82(d3) s83(d4) s84(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s94(d3) s95(d2) s96(d4) s97(d4) s98(d4)
+    quiet  : -
+    the UE's answer to the trigger:
+      17 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s3 *s4 *s6 *s21 *s25 *s27 *s29 *s30 *s33 *s35 *s36 *s37 *s46 *s49 *s55 *s80 *s98
+      16 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s0 *s2 *s7 *s8 *s9 *s10 *s11 *s14 *s15 *s16 *s17 *s18 *s19 *s20 *s50 *s51
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s31 *s52 *s63 *s69 *s71 *s89 *s91 *s97
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s5 *s24 *s28 *s58 *s68 *s82 *s90
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s12 *s13 *s54 *s56 *s66
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s22 *s57 *s75 *s78 *s84
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s23 *s32 *s59 *s67 *s70
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s39 *s83 *s94 *s96
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s74 *s76 *s81 *s86
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s26 *s34 *s88
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s38 *s42 *s47
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s40 *s41 *s72
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s45 *s53 *s64
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s60 *s73 *s92
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s77 *s87 *s95
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s44 *s48
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s62 *s93
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s43
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s79
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s85
+
+  U3:3_integer_overflow_eap_code_patched_no_crash   [Integer overflow parsing AuthenticationRequest (PATCHED build)]
+    fired  :  0/98
+             -
+    quiet  : s0 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18 s19 s20 s21 s22 s23 s24 s25 s26 s27 s28 s29 s30 s31 s32 s33 s34 s35 s36 s37 s38 s39 s40 s41 s42 s43 s44 s45 s46 s47 s48 s49 s50 s51 s52 s53 s54 s55 s56 s57 s58 s59 s60 s61 s62 s63 s64 s65 s66 s67 s68 s69 s70 s71 s72 s73 s74 s75 s76 s77 s78 s79 s80 s81 s82 s83 s84 s85 s86 s87 s88 s89 s90 s91 s92 s93 s94 s95 s96 s97 s98
+    the UE's answer to the trigger:
+      15 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s5 s24 s28 s31 s52 s58 s63 s68 s69 s71 s82 s89 s90 s91 s97
+      13 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 s4 s6 s21 s25 s30 s35 s36 s37 s46 s49 s55 s80 s98
+      12 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 s2 s7 s10 s14 s15 s16 s17 s18 s19 s20 s50 s51
+      10 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s12 s13 s23 s32 s54 s56 s59 s66 s67 s70
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 s0 s8 s9 s11 s74 s76 s81 s86
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 s3 s27 s29 s33 s77 s87 s95
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s38 s42 s45 s53 s64
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s22 s57 s75 s78
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s60 s62 s92 s93
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s39 s83 s94
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s40 s41 s72
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 s26 s85
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 s34 s88
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s43 s65
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s44 s79
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 s47
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 s48
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 s73
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s84
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s96
+
+  U5:5_pdu_session_release_constrained_out_of_bounds   [OOB access in 5GSM PDUSessionEstablishmentReject]
+    fired  : 26/98   min 0 transitions from s0 (s0)
+             s0(d0) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s17(d2) s18(d3) s19(d3) s20(d3) s22(d3) s50(d3) s51(d4) s54(d2) s56(d1) s57(d2) s60(d3) s66(d2) s75(d3) s78(d3) s84(d3) s92(d3)
+    quiet  : s2 s3 s4 s5 s6 s16 s21 s23 s24 s25 s26 s27 s28 s29 s30 s31 s32 s33 s34 s35 s36 s37 s38 s39 s40 s41 s42 s43 s44 s45 s46 s47 s48 s49 s52 s53 s55 s58 s59 s61 s62 s63 s64 s65 s67 s68 s69 s70 s71 s72 s73 s74 s76 s77 s79 s80 s81 s82 s83 s85 s86 s87 s88 s89 s90 s91 s93 s94 s95 s96 s97 s98
+    the UE's answer to the trigger:
+      12 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s31 s45 s47 s52 s53 s63 s64 s69 s71 s89 s91 s97
+      11 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s7 *s10 *s14 *s15 s16 *s17 *s18 *s19 *s20 *s50 *s51
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 s4 s6 s21 s25 s30 s37 s55 s98
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s23 s32 s59 s62 s67 s70 s73 s93
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s12 *s13 *s54 *s56 *s60 *s66 *s92
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s0 *s8 *s9 *s11 *s84
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 s5 s24 s38 s42 s68
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 s28 s43 s44 s58 s82
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 s35 s36 s46 s49 s80
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s3 s33 s90 s96
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s22 *s57 *s75 *s78
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s74 s76 s81 s86
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 s26 s27 s29
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 s39 s40 s41
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s48 s65 s79
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 s72 s83 s94
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s77 s87 s95
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Secur
+                 s2
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 s34
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 s85
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 s88
+
+  U12:8_heap_buffer_overflow_nas_sm_pdu_session_estab_vqos_flow_param   [NAS SM PDUSessEstabRequest vQoS flow parameters]
+    fired  : 85/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s73(d4) s74(d1) s76(d2) s77(d2) s79(d5) s80(d3) s81(d2) s82(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s95(d2) s97(d4) s98(d4)
+    quiet  : s21 s22 s39 s40 s41 s57 s72 s75 s78 s83 s84 s94 s96
+    the UE's answer to the trigger:
+      19 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s5 *s24 *s28 *s31 *s52 *s54 *s56 *s58 *s59 *s63 *s68 *s69 *s70 *s71 *s82 *s89 *s90 *s91 *s97
+      17 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s0 *s3 *s11 *s27 *s29 *s33 *s35 *s36 *s37 *s46 *s49 *s74 *s77 *s80 *s86 *s87 *s95
+       9 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s2 *s8 *s9 *s10 *s14 *s15 *s16 *s76 *s81
+       8 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s38 *s42 *s45 *s47 *s53 *s64 *s92 *s93
+       7 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s4 *s6 s21 *s25 *s30 *s55 *s98
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s7 *s17 *s18 *s20 *s50 *s51
+       6 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s12 *s13 *s23 *s32 *s66 *s67
+       5 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s22 s57 s75 s78 s84
+       4 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s39 s83 s94 s96
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s26 *s34 *s85
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 s40 s41 s72
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s44 *s48 *s79
+       3 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s60 *s62 *s73
+       2 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s43 *s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s19
+       1 states  RRC-SetupComplete-EMPTY + RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRe
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupComplete-MM-ServiceRequest +
+                 *s88
+
+  U9:9_config_update_cmd_operator_defined_category_def_heap_buffer_overflow   [ConfigUpdateCmd IE OperatorDefinedAccCatDefinitions]
+    fired  : 98/98   min 0 transitions from s0 (s0)
+             s0(d0) s2(d1) s3(d1) s4(d2) s5(d2) s6(d3) s7(d4) s8(d1) s9(d1) s10(d2) s11(d1) s12(d2) s13(d2) s14(d1) s15(d2) s16(d2) s17(d2) s18(d3) s19(d3) s20(d3) s21(d4) s22(d3) s23(d3) s24(d3) s25(d3) s26(d2) s27(d2) s28(d3) s29(d2) s30(d3) s31(d4) s32(d3) s33(d2) s34(d3) s35(d3) s36(d2) s37(d3) s38(d3) s39(d4) s40(d5) s41(d5) s42(d4) s43(d3) s44(d4) s45(d4) s46(d3) s47(d5) s48(d5) s49(d4) s50(d3) s51(d4) s52(d3) s53(d4) s54(d2) s55(d4) s56(d1) s57(d2) s58(d3) s59(d2) s60(d3) s61(d4) s62(d4) s63(d4) s64(d5) s65(d4) s66(d2) s67(d3) s68(d2) s69(d3) s70(d3) s71(d3) s72(d4) s73(d4) s74(d1) s75(d3) s76(d2) s77(d2) s78(d3) s79(d5) s80(d3) s81(d2) s82(d3) s83(d4) s84(d3) s85(d3) s86(d2) s87(d3) s88(d3) s89(d4) s90(d3) s91(d3) s92(d3) s93(d4) s94(d3) s95(d2) s96(d4) s97(d4) s98(d4)
+    quiet  : -
+    the UE's answer to the trigger:
+      15 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s5 *s24 *s28 *s31 *s52 *s58 *s63 *s68 *s69 *s71 *s82 *s89 *s90 *s91 *s97
+      12 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s3 *s27 *s29 *s33 *s35 *s36 *s46 *s49 *s77 *s80 *s87 *s95
+      11 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest
+                 *s7 *s10 *s14 *s15 *s16 *s17 *s18 *s19 *s20 *s50 *s51
+      10 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s12 *s13 *s23 *s32 *s54 *s56 *s59 *s66 *s67 *s70
+       9 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus
+                 *s0 *s2 *s8 *s9 *s11 *s74 *s76 *s81 *s86
+       8 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s4 *s6 *s21 *s25 *s30 *s37 *s55 *s98
+       6 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s38 *s42 *s45 *s47 *s53 *s64
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s22 *s57 *s75 *s78 *s84
+       5 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s60 *s62 *s73 *s92 *s93
+       4 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationResp
+                 *s39 *s83 *s94 *s96
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Regis
+                 *s26 *s34 *s85
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + AuthenticationFail
+                 *s40 *s41 *s72
+       3 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s44 *s48 *s79
+       2 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s43 *s65
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + 5GMMStatus + Authe
+                 *s61
+       1 states  RRC-SetupComplete-MM-RegistrationRequest + RRC-SetupRequest + RegistrationComple
+                 *s88
+
+MINIMUM TRANSITIONS FROM s0 TO A FIRING STATE
+  U11:11_heap_buffer_overflow_nas_ie_opera        0
+  ?:12_NPD_Registration_result                    0
+  ?:13_HBO_iesor_transparent_container            0
+  ?:14_HBO_5gs_mobile_id                          0
+  ?:15_HBO_protocol_configuration_options         0
+  ?:16_HBO_pdu_sess_reactivation_result           0
+  ?:17_NPD_sib1_bitstring_null_buf                0
+  ?:18_HBO_nas_ie_nssai                           0
+  ?:19_HBO_nas_ie_gprs_timer2                     0
+  U5:5_pdu_session_release_constrained_out        0
+  U12:8_heap_buffer_overflow_nas_sm_pdu_se        0
+  U9:9_config_update_cmd_operator_defined_        0
+
+BY WALK DEPTH -- firing cells / cells, over the 12 findings expected to fire (2 PATCHED excluded)
+  depth 0      12/12   100%
+  depth 1      92/96   96%
+  depth 2     251/276  91%
+  depth 3     385/444  87%
+  depth 4     227/276  82%
+  depth 5      58/72   81%
+
+PER-STATE COUNTS (how many findings does this state expose?)
+  s0     d0  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s2     d1  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s3     d1  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s4     d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s5     d2  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s6     d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s7     d4  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s8     d1  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s9     d1  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s10    d2  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s11    d1  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s12    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s13    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s14    d1  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s15    d2  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s16    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s17    d2  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s18    d3  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s19    d3  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s20    d3  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s21    d4   8/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U9:9_config_update_cmd_operator_defined_
+  s22    d3   9/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U9:9_config_update_cmd_operator_defined_
+  s23    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s24    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s25    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s26    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s27    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s28    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s29    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s30    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s31    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s32    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s33    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s34    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s35    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s36    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s37    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s38    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s39    d4   8/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U9:9_config_update_cmd_operator_defined_
+  s40    d5   8/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U9:9_config_update_cmd_operator_defined_
+  s41    d5   8/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U9:9_config_update_cmd_operator_defined_
+  s42    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s43    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s44    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s45    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s46    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s47    d5  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s48    d5  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s49    d4  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s50    d3  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s51    d4  12/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s52    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s53    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s54    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s55    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s56    d1  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s57    d2   9/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U9:9_config_update_cmd_operator_defined_
+  s58    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s59    d2  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s60    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s61    d4  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s62    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s63    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s64    d5  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s65    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s66    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s67    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s68    d2  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s69    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s70    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s71    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s72    d4   8/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U9:9_config_update_cmd_operator_defined_
+  s73    d4  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s74    d1  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s75    d3   9/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U9:9_config_update_cmd_operator_defined_
+  s76    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s77    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s78    d3   9/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U9:9_config_update_cmd_operator_defined_
+  s79    d5  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s80    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s81    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s82    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s83    d4   8/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U9:9_config_update_cmd_operator_defined_
+  s84    d3   9/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U9:9_config_update_cmd_operator_defined_
+  s85    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s86    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s87    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s88    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s89    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s90    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s91    d3  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s92    d3  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U5:5_pdu_session_release_constrained_out U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s93    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s94    d3   8/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U9:9_config_update_cmd_operator_defined_
+  s95    d2  11/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:12_NPD_Registration_result ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s96    d4   8/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U9:9_config_update_cmd_operator_defined_
+  s97    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+  s98    d4  10/14  U11:11_heap_buffer_overflow_nas_ie_opera ?:13_HBO_iesor_transparent_container ?:14_HBO_5gs_mobile_id ?:15_HBO_protocol_configuration_options ?:16_HBO_pdu_sess_reactivation_result ?:17_NPD_sib1_bitstring_null_buf ?:18_HBO_nas_ie_nssai ?:19_HBO_nas_ie_gprs_timer2 U12:8_heap_buffer_overflow_nas_sm_pdu_se U9:9_config_update_cmd_operator_defined_
+

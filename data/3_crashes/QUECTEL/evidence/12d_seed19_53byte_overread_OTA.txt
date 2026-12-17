@@ -1,0 +1,8 @@
+[15:52:41] === armed attach ===
+[15:53:33]     t=15s AT=<SILENT -- CP asserted>
+--- slots served ---
+*** NAS INJECTION SEQ *** serving message 2/2
+--- asserts ---
+      1 ASSERT_WARNING: File: PS/stack/was/wrrc/SRC/wrrc_common.c Line: 400
+[ASSERT] TXAS_SystemAssert Modem Assert: MM Task  PS CP assert in file PS/sdi/osa/threadx/src/osa_threadx_buff_mgr.c line 1035 exp=Writing in buffer memory  beyond the allocated size info=[]
+[15:54:07] DUT: CPIN=<silent>

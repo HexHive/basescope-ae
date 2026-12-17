@@ -1,0 +1,11 @@
+
+# Graph things
+networkx==3.4.2
+numpy==2.2.2
+pydot==3.0.4
+
+# Message level fuzzing (serializer)
+
+# custom parsers (pycryptodome and stuff)
+cryptography==44.0.0
+

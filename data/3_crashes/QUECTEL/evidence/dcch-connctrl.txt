@@ -1,0 +1,9 @@
+NRRC:store sec context.
+sbuf_write: sbuf_4_2, len = 85, rdptr = 0xb, wtptr = 0xb, tick = 67631
+[ASSERT] TXAS_SystemAssert Modem Assert: NRRC Task  PS CP assert in file nrrc_connctrl.c line 1611 exp=0 info=[]
+[ASSERT] Modem Assert Exception on core: 0
+[SCRATCH] 0000  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0010  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0020  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[SCRATCH] 0030  41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41  AAAAAAAAAAAAAAAA
+[HEXDUMP ASSERT] 0000  55 00 00 00 06 00 00 00 00 00 00 00 ff ff ff ff  U...............

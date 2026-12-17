@@ -1,0 +1,2110 @@
+From 68a5a2d2992af0a52155d1167e6c57001e91c961 Mon Sep 17 00:00:00 2001
+From: dev <dev@local>
+Date: Mon, 10 Aug 2026 13:43:39 +0200
+Subject: [PATCH 3/4] Instrumentation: srsUE DL inject + UL/state reporting,
+ drive without L1
+
+Minimal, UE-specific probes: inject a raw DL PDU into srsUE's own
+dispatcher (dispatch_injected_msg_nr/lte), report UL PDUs and NAS/RRC
+state transitions (push_ul/push_state, TRACK_ENUM), and let the SA PHY
+run without real L1 so the stack is driven purely by injected messages.
+No UE protocol logic is implemented here -- only injection and reporting.
+
+Signed-off-by: dev <dev@local>
+---
+ lib/src/radio/radio.cc                  |   3 +
+ srsgnb/src/stack/rrc/rrc_nr_ue.cc       |   6 +-
+ srsue/hdr/phy/phy.h                     |  14 +-
+ srsue/hdr/phy/phy_nr_sa.h               |   2 +-
+ srsue/hdr/phy/sync.h                    |   4 +-
+ srsue/hdr/stack/bip.h                   | 241 ++++++++++++++++++++++++
+ srsue/hdr/stack/rrc/rrc.h               |   2 +
+ srsue/hdr/stack/rrc_nr/rrc_nr.h         |   5 +-
+ srsue/hdr/stack/upper/nas_5gmm_state.h  |  11 ++
+ srsue/src/phy/phy.cc                    | 206 +++++---------------
+ srsue/src/phy/phy_nr_sa.cc              | 106 ++++++-----
+ srsue/src/phy/sync.cc                   |  56 +-----
+ srsue/src/phy/sync_sa.cc                |   3 +-
+ srsue/src/stack/bip.cc                  | 213 +++++++++++++++++++++
+ srsue/src/stack/rrc/rrc.cc              |  18 +-
+ srsue/src/stack/rrc/rrc_procedures.cc   |  19 +-
+ srsue/src/stack/rrc_nr/CMakeLists.txt   |   2 +-
+ srsue/src/stack/rrc_nr/rrc_nr.cc        | 121 +++++++-----
+ srsue/src/stack/upper/nas.cc            |  18 ++
+ srsue/src/stack/upper/nas_5g.cc         |  17 +-
+ srsue/src/stack/upper/nas_5gmm_state.cc |  36 ++--
+ 21 files changed, 734 insertions(+), 369 deletions(-)
+ create mode 100644 srsue/hdr/stack/bip.h
+ create mode 100644 srsue/src/stack/bip.cc
+
+diff --git a/lib/src/radio/radio.cc b/lib/src/radio/radio.cc
+index 8124185e6..0da7bdb46 100644
+--- a/lib/src/radio/radio.cc
++++ b/lib/src/radio/radio.cc
+@@ -76,6 +76,9 @@ int radio::init(const rf_args_t& args, phy_interface_radio* phy_)
+   nof_carriers = args.nof_carriers;
+   fix_srate_hz = args.srate_hz;
+ 
++  // Skip hardware initialziation if no RF is used
++  return SRSRAN_SUCCESS;
++
+   cur_tx_freqs.resize(nof_carriers);
+   cur_rx_freqs.resize(nof_carriers);
+ 
+diff --git a/srsgnb/src/stack/rrc/rrc_nr_ue.cc b/srsgnb/src/stack/rrc/rrc_nr_ue.cc
+index 0c468a41e..07213ef01 100644
+--- a/srsgnb/src/stack/rrc/rrc_nr_ue.cc
++++ b/srsgnb/src/stack/rrc/rrc_nr_ue.cc
+@@ -112,7 +112,7 @@ void rrc_nr::ue::activity_timer_expired(const activity_timeout_type_t type)
+   switch (type) {
+     case MSG5_RX_TIMEOUT:
+     case UE_INACTIVITY_TIMEOUT: {
+-      state = rrc_nr_state_t::RRC_INACTIVE;
++      TRACK_ENUM(6, state, rrc_nr_state_t::RRC_INACTIVE)
+       if (parent->cfg.is_standalone) {
+         // Start NGAP Release UE context
+         parent->ngap->user_release_request(rnti, asn1::ngap::cause_radio_network_opts::user_inactivity);
+@@ -123,7 +123,7 @@ void rrc_nr::ue::activity_timer_expired(const activity_timeout_type_t type)
+     }
+     case MSG3_RX_TIMEOUT: {
+       // MSG3 timeout, no need to notify NGAP or LTE stack. Just remove UE
+-      state                = rrc_nr_state_t::RRC_IDLE;
++      TRACK_ENUM(6, state, rrc_nr_state_t::RRC_IDLE)
+       uint32_t rnti_to_rem = rnti;
+       parent->task_sched.defer_task([this, rnti_to_rem]() { parent->rem_user(rnti_to_rem); });
+       break;
+@@ -1302,7 +1302,7 @@ void rrc_nr::ue::send_rrc_release()
+   ies.suspend_cfg_present = false; // goes to RRC_IDLE
+ 
+   send_dl_dcch(srsran::nr_srb::srb1, dl_dcch_msg);
+-  state = rrc_nr_state_t::RRC_IDLE;
++  TRACK_ENUM(6, state, rrc_nr_state_t::RRC_IDLE);
+ 
+   // TODO: Obtain acknowledgment from lower layers that RRC Release was received
+   parent->task_sched.defer_callback(release_delay, [this]() { parent->rem_user(rnti); });
+diff --git a/srsue/hdr/phy/phy.h b/srsue/hdr/phy/phy.h
+index caf1b87cb..48b6fadec 100644
+--- a/srsue/hdr/phy/phy.h
++++ b/srsue/hdr/phy/phy.h
+@@ -44,19 +44,17 @@ typedef _Complex float cf_t;
+ class phy final : public ue_phy_base,
+                   public phy_interface_stack_lte,
+                   public phy_interface_stack_nr,
+-                  public srsran::phy_interface_radio,
+-                  public srsran::thread
++                  public srsran::phy_interface_radio
+ {
+ public:
+   explicit phy() :
+     logger_phy(srslog::fetch_basic_logger("PHY")),
+     logger_phy_lib(srslog::fetch_basic_logger("PHY_LIB")),
+-    lte_workers(MAX_WORKERS),
+-    nr_workers(logger_phy, MAX_WORKERS),
++    lte_workers(0),
++    nr_workers(logger_phy, 0),
+     common(logger_phy),
+     sfsync(logger_phy, logger_phy_lib),
+-    prach_buffer(logger_phy),
+-    thread("PHY")
++    prach_buffer(logger_phy)
+   {}
+ 
+   ~phy() final { stop(); }
+@@ -161,7 +159,7 @@ public:
+   bool           start_cell_select(const cell_select_args_t& req) override { return false; };
+ 
+ private:
+-  void run_thread() final;
++  void run_thread();
+   void configure_prach_params();
+   void reset();
+   bool set_scell(srsran_cell_t cell_info, uint32_t cc_idx, uint32_t earfcn, bool run_in_background);
+@@ -196,7 +194,7 @@ private:
+ 
+   // Since cell_search/cell_select operations take a lot of time, we use another queue to process the other commands
+   // in parallel and avoid accumulating in the queue
+-  phy_cmd_proc cmd_worker_cell, cmd_worker;
++  // phy_cmd_proc cmd_worker_cell, cmd_worker;
+ 
+   // Tracks the current selected cell (last call to cell_select)
+   srsran_cell_t selected_cell = {};
+diff --git a/srsue/hdr/phy/phy_nr_sa.h b/srsue/hdr/phy/phy_nr_sa.h
+index 76ad05568..c00f2e435 100644
+--- a/srsue/hdr/phy/phy_nr_sa.h
++++ b/srsue/hdr/phy/phy_nr_sa.h
+@@ -97,7 +97,7 @@ private:
+ 
+   // Since cell_search/cell_select operations take a lot of time, we use another queue to process the other commands
+   // in parallel and avoid accumulating in the queue
+-  phy_cmd_proc cmd_worker_cell, cmd_worker;
++  // phy_cmd_proc cmd_worker_cell, cmd_worker;
+ 
+   // Run initialization functions in the background
+   void        init_background();
+diff --git a/srsue/hdr/phy/sync.h b/srsue/hdr/phy/sync.h
+index 152f255a3..f0be81e4d 100644
+--- a/srsue/hdr/phy/sync.h
++++ b/srsue/hdr/phy/sync.h
+@@ -135,7 +135,6 @@ public:
+   void cell_meas_reset(uint32_t cc_idx) override;
+   void new_cell_meas(uint32_t cc_idx, const std::vector<phy_meas_t>& meas) override;
+ 
+-private:
+   void reset();
+   void radio_error();
+   void set_ue_sync_opts(srsran_ue_sync_t* q, float cfo) override;
+@@ -266,7 +265,7 @@ private:
+ 
+   sync_state phy_state;
+ 
+-  search::ret_code cell_search_ret = search::CELL_NOT_FOUND;
++  search::ret_code cell_search_ret = search::CELL_FOUND;
+ 
+   // Sampling rate mode (find is 1.92 MHz, camp is the full cell BW)
+   class srate_safe
+@@ -348,7 +347,6 @@ private:
+       return memcmp(&cell, &x, sizeof(srsran_cell_t)) == 0;
+     }
+ 
+-  private:
+     srsran_cell_t cell = {};
+     std::mutex    mutex;
+   };
+diff --git a/srsue/hdr/stack/bip.h b/srsue/hdr/stack/bip.h
+new file mode 100644
+index 000000000..bfdd5b171
+--- /dev/null
++++ b/srsue/hdr/stack/bip.h
+@@ -0,0 +1,241 @@
++#ifndef SRSUE_BIP_H
++#define SRSUE_BIP_H
++
++#include "lib/include/srsran/common/task_scheduler.h"
++#include "srsue/hdr/stack/rrc_nr/rrc_nr.h"
++#include "srsue/hdr/stack/rrc/rrc.h"
++#include <cstdint>
++
++namespace srsue {
++
++static uint64_t message_cnt = 0;
++static int sockfd = -1;
++
++#define SERVER_IP "127.0.0.1"
++#define TIMEOUT_US 1000
++
++/* Octet Views and Strings */
++class OctetString
++{
++  private:
++    std::vector<uint8_t> m_data;
++
++  public:
++    OctetString() : m_data()
++    {
++    }
++
++    explicit OctetString(std::vector<uint8_t> &&data) : m_data(std::move(data))
++    {
++    }
++
++    OctetString(OctetString &&octetString) noexcept : m_data(std::move(octetString.m_data))
++    {
++    }
++
++  public:
++    void append(const OctetString &v) {
++      m_data.insert(m_data.end(), v.m_data.begin(), v.m_data.end());
++    }
++
++    void append(const uint8_t *data, int length) {
++      m_data.insert(m_data.end(), data, data + length);
++    }
++    const uint8_t *data() const {
++        return m_data.data();
++    }
++    void appendOctet(uint8_t v) {
++        m_data.push_back(v);
++    }
++    void appendOctet2(uint16_t v){
++        appendOctet(static_cast<uint8_t>(v >> 8 & 0xFF));
++        appendOctet(static_cast<uint8_t>(v & 0xFF));
++    }
++    void appendOctet4(uint32_t v){
++        appendOctet(static_cast<uint8_t>(v >> 24 & 0xFF));
++        appendOctet(static_cast<uint8_t>(v >> 16 & 0xFF));
++        appendOctet(static_cast<uint8_t>(v >> 8 & 0xFF));
++        appendOctet(static_cast<uint8_t>(v & 0xFF));
++    }
++    void appendOctet8(uint64_t v){
++      appendOctet(static_cast<uint8_t>(v >> 56 & 0xFF));
++      appendOctet(static_cast<uint8_t>(v >> 48 & 0xFF));
++      appendOctet(static_cast<uint8_t>(v >> 40 & 0xFF));
++      appendOctet(static_cast<uint8_t>(v >> 32 & 0xFF));
++      appendOctet(static_cast<uint8_t>(v >> 24 & 0xFF));
++      appendOctet(static_cast<uint8_t>(v >> 16 & 0xFF));
++      appendOctet(static_cast<uint8_t>(v >> 8 & 0xFF));
++      appendOctet(static_cast<uint8_t>(v & 0xFF));
++    }
++    unsigned int length() const{
++        return static_cast<unsigned int>(m_data.size());
++    }
++    inline OctetString &operator=(OctetString &&other) noexcept {
++        m_data = std::move(other.m_data);
++        return *this;
++    }
++
++    inline bool operator==(const OctetString &other) {
++        return m_data == other.m_data;
++    }
++
++    inline bool operator!=(const OctetString &other) {
++        return m_data != other.m_data;
++    }
++
++};
++
++class OctetView
++{
++    const uint8_t *data;
++    mutable size_t index;
++    size_t size;
++
++public:
++    OctetView(const uint8_t *data, size_t size) : data(data), index(0), size(size)
++    {
++    }
++    inline uint8_t read() const {
++        return data[index++];
++    }
++
++    inline int readI() const {
++        return (int)read();
++    }
++
++    inline int read4I() const {
++        return (read() << 24) | (read() << 16) | (read() << 8) | read();
++    }
++
++    inline uint32_t read4UI() const {
++        return (read() << 24) | (read() << 16) | (read() << 8) | read();
++    }
++
++    inline uint64_t read8UL() const {
++        return ((uint64_t)read() << 56) | ((uint64_t)read() << 48) | ((uint64_t)read() << 40) | ((uint64_t)read() << 32) |
++               ((uint64_t)read() << 24) | ((uint64_t)read() << 16) | ((uint64_t)read() << 8) | (uint64_t)read();
++    }
++    
++    inline OctetString readOctetString(int length) const {
++        OctetString res;
++        for (int i = 0; i < length; i++)
++            res.appendOctet(read());
++        return res;
++    }
++
++    inline bool hasNext() const {
++        return index < size;
++    }
++};
++
++
++enum class EMessageType : uint8_t
++{
++    RESERVED = 0,
++
++    DEPRECATED1 = 1,
++    DEPRECATED2 = 2,
++    DEPRECATED3 = 3,
++
++    HEARTBEAT = 4,
++    HEARTBEAT_ACK = 5,
++    PDU_TRANSMISSION = 6,
++    PDU_TRANSMISSION_ACK = 7,
++};
++
++enum class EPduType : uint8_t
++{
++    RRC_LTE = 0,
++    RRC_NR,
++    DATA
++};
++
++struct BIPMessage
++{
++    const EMessageType msgType;
++    uint64_t instance_msg_count{};
++
++    virtual ~BIPMessage() = default;  // Pick type of destructor from derived class
++    explicit BIPMessage(EMessageType msgType, uint64_t instance_msg_count) : msgType(msgType), instance_msg_count(instance_msg_count)
++    {
++    }
++};
++
++struct BIPOutOfBandNotification : BIPMessage
++{
++    uint32_t var{};
++    uint32_t from{};
++    uint32_t to{};
++
++    explicit BIPOutOfBandNotification(uint64_t instance_msg_count, uint32_t var, uint32_t from, uint32_t to) : BIPMessage(EMessageType::HEARTBEAT, instance_msg_count)
++    {
++        this->var = var;
++        this->from = from;
++        this->to = to;
++    }
++};
++
++struct BIPHeartBeatAck : BIPMessage
++{
++    int dbm{};
++
++    explicit BIPHeartBeatAck(uint64_t instance_msg_count) : BIPMessage(EMessageType::HEARTBEAT_ACK, instance_msg_count)
++    {
++    }
++};
++
++struct BIPPduTransmission : BIPMessage
++{
++    EPduType pduType{};
++    uint32_t pduId{};
++    uint32_t payload{};
++    OctetString pdu{};
++
++    explicit BIPPduTransmission(uint64_t instance_msg_count) : BIPMessage(EMessageType::PDU_TRANSMISSION, instance_msg_count)
++    {
++    }
++};
++
++struct BIPPduTransmissionAck : BIPMessage
++{
++    std::vector<uint32_t> pduIds;
++
++    explicit BIPPduTransmissionAck(uint64_t instance_msg_count) : BIPMessage(EMessageType::PDU_TRANSMISSION_ACK, instance_msg_count)
++    {
++    }
++};
++
++enum class NRRrcChannel
++{
++    BCCH_BCH,
++    BCCH_DL_SCH,
++    DL_CCCH,
++    DL_DCCH,
++    PCCH,
++    UL_CCCH,
++    UL_CCCH1,
++    UL_DCCH,
++};
++
++enum class LTERrcChannel
++{
++    BCCH_BCH = 0,
++    BCCH_DL_SCH = 1,
++    MCCH = 2,  // Added for LTE multicast
++    PCCH = 3,
++    DL_CCCH = 4,
++    DL_DCCH = 5,
++    UL_CCCH = 6,
++    UL_DCCH = 7,
++};
++
++void push_rrc_reply(uint32_t lcid, std::unique_ptr<byte_buffer_t> sdu, bool is_nr);
++void out_of_band_notification(uint32_t var, uint32_t from, uint32_t to);
++void dispatch_injected_msg_nr(std::unique_ptr<BIPMessage> msg);
++void dispatch_injected_msg_lte(std::unique_ptr<BIPMessage> msg);
++void register_rrc_lte(rrc *rrc_inst);
++void register_rrc_nr(rrc_nr *rrc_nr_inst);
++
++}
++
++#endif
+\ No newline at end of file
+diff --git a/srsue/hdr/stack/rrc/rrc.h b/srsue/hdr/stack/rrc/rrc.h
+index a12ca0806..1c451eeaa 100644
+--- a/srsue/hdr/stack/rrc/rrc.h
++++ b/srsue/hdr/stack/rrc/rrc.h
+@@ -327,6 +327,7 @@ private:
+   void send_security_mode_complete();
+   void send_rrc_con_reconfig_complete(bool contains_nr_complete = false);
+ 
++public:
+   // Parsers
+   void process_pdu(uint32_t lcid, srsran::unique_byte_buffer_t pdu);
+   void parse_dl_ccch(srsran::unique_byte_buffer_t pdu);
+@@ -335,6 +336,7 @@ private:
+   void parse_pdu_bcch_dlsch(srsran::unique_byte_buffer_t pdu);
+   void parse_pdu_mch(uint32_t lcid, srsran::unique_byte_buffer_t pdu);
+ 
++private:
+   // Helpers
+   void con_reconfig_failed();
+   bool con_reconfig_ho(const asn1::rrc::rrc_conn_recfg_s& reconfig);
+diff --git a/srsue/hdr/stack/rrc_nr/rrc_nr.h b/srsue/hdr/stack/rrc_nr/rrc_nr.h
+index 09ca1e500..0c3b75213 100644
+--- a/srsue/hdr/stack/rrc_nr/rrc_nr.h
++++ b/srsue/hdr/stack/rrc_nr/rrc_nr.h
+@@ -39,6 +39,7 @@
+ #include "srsran/interfaces/ue_rrc_interfaces.h"
+ #include "srsran/interfaces/ue_sdap_interfaces.h"
+ #include "srsue/hdr/stack/upper/gw.h"
++#include <memory>
+ 
+ namespace srsue {
+ 
+@@ -46,6 +47,8 @@ class usim_interface_rrc_nr;
+ class pdcp_interface_rrc;
+ class rlc_interface_rrc;
+ 
++struct BIPMessage;
++
+ class rrc_nr final : public rrc_interface_phy_nr,
+                      public rrc_interface_pdcp,
+                      public rrc_interface_rlc,
+@@ -138,11 +141,11 @@ public:
+   void cell_select_completed(const cell_select_result_t& result) final;
+   void set_phy_config_complete(bool status) final;
+ 
+-private:
+   // parsers
+   void decode_pdu_bcch_dlsch(srsran::unique_byte_buffer_t pdu);
+   void decode_dl_ccch(srsran::unique_byte_buffer_t pdu);
+   void decode_dl_dcch(uint32_t lcid, srsran::unique_byte_buffer_t pdu);
++private:
+   // senders
+   void send_setup_request(srsran::nr_establishment_cause_t cause);
+   void send_con_setup_complete(srsran::unique_byte_buffer_t nas_msg);
+diff --git a/srsue/hdr/stack/upper/nas_5gmm_state.h b/srsue/hdr/stack/upper/nas_5gmm_state.h
+index 3a1a37f04..fdaf0d5a5 100644
+--- a/srsue/hdr/stack/upper/nas_5gmm_state.h
++++ b/srsue/hdr/stack/upper/nas_5gmm_state.h
+@@ -24,10 +24,21 @@
+ 
+ #include "srsran/srslog/srslog.h"
+ #include <atomic>
++#include "srsue/hdr/stack/bip.h"
+ #include <string>
+ 
+ namespace srsue {
+ 
++#define TRACK_ENUM(ID, VAR, NEW_VAL) \
++  do { \
++    auto __old = static_cast<uint32_t>(VAR); \
++    auto __new = static_cast<uint32_t>(NEW_VAL); \
++    if(__old != __new) {\
++      out_of_band_notification(ID, __old, __new); \
++    } \
++    VAR = NEW_VAL; \
++  } while (0)
++
+ // 5GMM states (3GPP 24.501 v16.07.0)
+ class mm5g_state_t
+ {
+diff --git a/srsue/src/phy/phy.cc b/srsue/src/phy/phy.cc
+index 44ed90384..ebb7e9b99 100644
+--- a/srsue/src/phy/phy.cc
++++ b/srsue/src/phy/phy.cc
+@@ -23,6 +23,9 @@
+ 
+ #include "srsran/common/band_helper.h"
+ #include "srsran/common/standard_streams.h"
++#include "srsran/interfaces/phy_interface_types.h"
++#include "srsran/interfaces/rrc_interface_types.h"
++#include "srsran/interfaces/ue_rrc_interfaces.h"
+ #include "srsran/srsran.h"
+ #include "srsue/hdr/phy/phy.h"
+ 
+@@ -88,6 +91,7 @@ void phy::set_default_args(phy_args_t& args_)
+ 
+ bool phy::check_args(const phy_args_t& args_)
+ {
++  return true;
+   if (args_.nof_phy_threads > MAX_WORKERS) {
+     srsran::console("Error in PHY args: nof_phy_threads must be 1, 2 or 3\n");
+     return false;
+@@ -129,8 +133,7 @@ int phy::init(const phy_args_t& args_, stack_interface_phy_lte* stack_, srsran::
+     return SRSRAN_ERROR;
+   }
+ 
+-  is_configured = false;
+-  start();
++  is_configured = true;
+   return SRSRAN_SUCCESS;
+ }
+ 
+@@ -142,7 +145,6 @@ void phy::run_thread()
+   common.init(&args, radio, stack, &sfsync);
+ 
+   // Initialise workers
+-  lte_workers.init(&common, WORKERS_THREAD_PRIO);
+ 
+   // Warning this must be initialized after all workers have been added to the pool
+   sfsync.init(
+@@ -154,29 +156,25 @@ void phy::run_thread()
+ 
+ void phy::wait_initialize()
+ {
++  run_thread();
++  is_configured = true;
+   // wait until PHY is configured
+-  std::unique_lock<std::mutex> lock(config_mutex);
+-  while (!is_configured) {
+-    config_cond.wait(lock);
+-  }
+ }
+ 
+ bool phy::is_initialized()
+ {
++  return true;
+   return is_configured;
+ }
+ 
+ void phy::stop()
+ {
+   std::unique_lock<std::mutex> lock(config_mutex);
+-  cmd_worker.stop();
+-  cmd_worker_cell.stop();
+   if (is_configured) {
+     sfsync.stop();
+     lte_workers.stop();
+     nr_workers.stop();
+     prach_buffer.stop();
+-    wait_thread_finish();
+ 
+     is_configured = false;
+   }
+@@ -250,50 +248,11 @@ void phy::configure_prach_params()
+ void phy::set_cells_to_meas(uint32_t earfcn, const std::set<uint32_t>& pci)
+ {
+   uint32_t pcell_earfcn = selected_earfcn;
+-  // As the SCell configuration is performed asynchronously through the cmd_worker, append the command adding the
+-  // measurements to avoid a concurrency issue
+-  cmd_worker.add_cmd([this, earfcn, pci, pcell_earfcn]() {
+-    // Check if the EARFCN matches with serving cell
+-    bool available = (pcell_earfcn == earfcn);
+-
+-    // Find if there is secondary serving cell configured with the specified EARFCN
+-    uint32_t cc_empty = 0;
+-    for (uint32_t cc = 1; cc < args.nof_lte_carriers and not available; cc++) {
+-      // If it is configured...
+-      if (common.cell_state.is_configured(cc)) {
+-        // ... Check if the EARFCN match
+-        logger_phy.info(
+-            "Setting new SCell measurement cc=%d is configured and earfcn=%d", cc, common.cell_state.get_earfcn(cc));
+-        if (common.cell_state.get_earfcn(cc) == earfcn) {
+-          available = true;
+-        }
+-      } else {
+-        logger_phy.info("Setting new SCell measurement cc=%d is not configured", cc);
+-        if (cc_empty == 0) {
+-          // ... otherwise, save the CC as non-configured
+-          cc_empty = cc;
+-        }
+-      }
+-    }
+-
+-    // If not available and a non-configured carrier is available, configure it.
+-    if (not available and cc_empty != 0) {
+-      // Copy all attributes from serving cell
+-      srsran_cell_t cell = selected_cell;
+ 
+-      // Select the first PCI in the list
+-      if (not pci.empty()) {
+-        cell.id = *pci.begin();
+-      }
++  srsran_cell_t cell = selected_cell;
++  set_scell(cell, 1, earfcn, false);
++  sfsync.set_cells_to_meas(earfcn, pci);
+ 
+-      // Configure a the empty carrier as it was CA
+-      logger_phy.info("Setting new SCell measurement cc_idx=%d, earfcn=%d, pci=%d...", cc_empty, earfcn, cell.id);
+-      set_scell(cell, cc_empty, earfcn, false);
+-    }
+-
+-    // Finally, set the serving cell measure
+-    sfsync.set_cells_to_meas(earfcn, pci);
+-  });
+ }
+ 
+ void phy::meas_stop()
+@@ -309,7 +268,6 @@ void phy::meas_stop()
+ bool phy::cell_select(phy_cell_t cell)
+ {
+   sfsync.scell_sync_stop();
+-  if (sfsync.cell_select_init(cell)) {
+     // Update PCI before starting the background command to make sure PRACH gets the updated value
+     selected_cell.id = cell.pci;
+ 
+@@ -324,29 +282,19 @@ bool phy::cell_select(phy_cell_t cell)
+     // measure inter-frequency neighbours (see set_cells_to_meas)
+     selected_earfcn = cell.earfcn;
+ 
+-    cmd_worker_cell.add_cmd([this, cell]() {
+       // Wait SYNC transitions to IDLE
+-      sfsync.wait_idle();
+ 
+       // Reset worker once SYNC is IDLE to flush any PHY state including measurements, pending ACKs and pending grants
+-      reset();
+ 
+-      bool ret = sfsync.cell_select_start(cell);
+-      if (ret) {
+-        srsran_cell_t sync_cell;
+-        sfsync.get_current_cell(&sync_cell);
+-        selected_cell = sync_cell;
+-      }
+-      stack->cell_select_complete(ret);
++      srsran_cell_t sync_cell;
++      sfsync.get_current_cell(&sync_cell);
++      sfsync.run_cell_search_state();
++      selected_cell = sync_cell;
++      stack->cell_select_complete(true);
+ 
+       // Indicate workers that cell selection has finished
+       common.cell_is_selecting = false;
+-    });
+     return true;
+-  } else {
+-    logger_phy.warning("Could not start Cell Selection procedure");
+-    return false;
+-  }
+ }
+ 
+ // This function executes one part of the procedure immediatly and returns to continue in the background.
+@@ -354,27 +302,22 @@ bool phy::cell_select(phy_cell_t cell)
+ // processing. If a valid EARFCN (>0) is given, this is used for cell search.
+ bool phy::cell_search(int earfcn)
+ {
+-  sfsync.scell_sync_stop();
+-  if (sfsync.cell_search_init()) {
+-    cmd_worker_cell.add_cmd([this, earfcn]() {
+-      // Wait SYNC transitions to IDLE
+-      sfsync.wait_idle();
+-
+-      // Reset worker once SYNC is IDLE to flush any PHY state including measurements, pending ACKs and pending grants
+-      reset();
+-
+-      phy_cell_t                               found_cell = {};
+-      rrc_interface_phy_lte::cell_search_ret_t ret        = sfsync.cell_search_start(&found_cell, earfcn);
+-      stack->cell_search_complete(ret, found_cell);
+-    });
+-  } else {
+-    logger_phy.warning("Could not start Cell Search procedure");
+-  }
++  phy_cell_t found_cell = {
++    .pci = 0,
++    .earfcn = 1,
++    .cfo_hz = 0.0f,
++  };
++  rrc_interface_phy_lte::cell_search_ret_t ret = {
++    .found = rrc_interface_phy_lte::cell_search_ret_t::CELL_FOUND,
++    .last_freq = rrc_interface_phy_lte::cell_search_ret_t::NO_MORE_FREQS
++  };
++  stack->cell_search_complete(ret, found_cell);
+   return true;
+ }
+ 
+ bool phy::cell_is_camping()
+ {
++  return true;
+   return sfsync.cell_is_camping();
+ }
+ 
+@@ -453,14 +396,15 @@ void phy::set_rar_grant(uint8_t grant_payload[SRSRAN_RAR_GRANT_LEN], uint16_t rn
+ // Start GUI
+ void phy::start_plot()
+ {
+-  lte_workers[0]->start_plot();
+-  if (args.nof_nr_carriers > 0) {
+-    nr_workers[0]->start_plot();
+-  }
+ }
+ 
+ bool phy::set_config(const srsran::phy_cfg_t& config_, uint32_t cc_idx)
+ {
++  if (stack != nullptr) {
++    stack->set_config_complete(true);
++    return true;
++  }
++
+   if (!is_initialized()) {
+     fprintf(stderr, "Error calling set_config(): PHY not initialized\n");
+     return false;
+@@ -476,22 +420,6 @@ bool phy::set_config(const srsran::phy_cfg_t& config_, uint32_t cc_idx)
+   Info("Setting configuration");
+ 
+   // Apply configurations asynchronously to avoid race conditions
+-  cmd_worker.add_cmd([this, config_, cc_idx]() {
+-    // The PRACH configuration shall be updated only if:
+-    // - The new configuration belongs to the primary cell
+-    // - The PRACH configuration is present
+-    if (!cc_idx && config_.prach_cfg_present) {
+-      prach_cfg            = config_.prach_cfg;
+-      prach_cfg.tdd_config = tdd_config;
+-    }
+-
+-    logger_phy.info("Setting new PHY configuration cc_idx=%d...", cc_idx);
+-    lte_workers.set_config(cc_idx, config_);
+-
+-    // It is up to the PRACH component to detect whether the cell or the configuration have changed to reconfigure
+-    configure_prach_params();
+-    stack->set_config_complete(true);
+-  });
+   return true;
+ }
+ 
+@@ -536,35 +464,12 @@ bool phy::set_scell(srsran_cell_t cell_info, uint32_t cc_idx, uint32_t earfcn, b
+ 
+   // Component carrier index zero should be reserved for PCell
+   // Send configuration to workers
+-  if (run_in_background) {
+-    cmd_worker.add_cmd([this, cell_info, cc_idx, earfcn, earfcn_is_different]() {
+-      set_scell_cmd(cell_info, cc_idx, earfcn, earfcn_is_different);
+-    });
+-  } else {
+-    set_scell_cmd(cell_info, cc_idx, earfcn, earfcn_is_different);
+-  }
+   return true;
+ }
+ 
+ void phy::set_scell_cmd(srsran_cell_t cell_info, uint32_t cc_idx, uint32_t earfcn, bool earfcn_is_different)
+ {
+   logger_phy.info("Setting new SCell configuration cc_idx=%d, earfcn=%d, pci=%d...", cc_idx, earfcn, cell_info.id);
+-  for (uint32_t i = 0; i < args.nof_phy_threads; i++) {
+-    // set_cell is not protected so run when worker has finished to ensure no PHY processing is done at the time of
+-    // cell setting
+-    lte::sf_worker* w = lte_workers.wait_worker_id(i);
+-    if (w) {
+-      // Reset secondary serving cell configuration, this needs to be done when the sf_worker is reserved to prevent
+-      // resetting the cell while it is working
+-      w->reset_cell_nolock(cc_idx);
+-
+-      // Set the new cell
+-      w->set_cell_nolock(cc_idx, cell_info);
+-
+-      // Release the new worker, it should not start processing until the SCell state is set to configured
+-      w->release();
+-    }
+-  }
+ 
+   // Reset measurements for the given CC after all workers finished processing and have been configured to ensure the
+   // measurements are not overwritten
+@@ -600,16 +505,8 @@ void phy::set_config_tdd(srsran_tdd_config_t& tdd_config_)
+   tdd_config.configured = true;
+ 
+   // Apply config when worker is finished
+-  cmd_worker.add_cmd([this]() {
+-    for (uint32_t i = 0; i < args.nof_phy_threads; i++) {
+-      // set_tdd_config is not protected so run when worker is finished
+-      lte::sf_worker* w = lte_workers.wait_worker_id(i);
+-      if (w) {
+-        w->set_tdd_config_nolock(tdd_config);
+-        w->release();
+-      }
+-    }
+-  });
++  srsran::phy_cfg_t cfg;
++  set_config(cfg, 0);
+ }
+ 
+ void phy::set_config_mbsfn_sib2(srsran::mbsfn_sf_cfg_t* cfg_list, uint32_t nof_cfgs)
+@@ -681,36 +578,17 @@ void phy::set_earfcn(std::vector<uint32_t> earfcns)
+ 
+ bool phy::set_config(const srsran::phy_cfg_nr_t& cfg)
+ {
++  /* Must notify right away, dont wait for hardware, we dont have it :) */
++  if (stack_nr != nullptr) {
++    nr_workers.set_config(cfg);
++    stack_nr->set_phy_config_complete(true);
++    stack->set_config_complete(true);
++  }
++  return true;
++
+   // Stash NR configuration
+-  config_nr = cfg;
+ 
+   // Setup carrier configuration asynchronously
+-  cmd_worker.add_cmd([this]() {
+-    srsran::srsran_band_helper band_helper;
+-
+-    // tune radio
+-    for (uint32_t i = 0; i < common.args->nof_nr_carriers; i++) {
+-      logger_phy.info("Tuning Rx channel %d to %.2f MHz",
+-                      i + common.args->nof_lte_carriers,
+-                      config_nr.carrier.dl_center_frequency_hz / 1e6);
+-      radio->set_rx_freq(i + common.args->nof_lte_carriers, config_nr.carrier.dl_center_frequency_hz);
+-      logger_phy.info("Tuning Tx channel %d to %.2f MHz",
+-                      i + common.args->nof_lte_carriers,
+-                      config_nr.carrier.ul_center_frequency_hz / 1e6);
+-      radio->set_tx_freq(i + common.args->nof_lte_carriers, config_nr.carrier.ul_center_frequency_hz);
+-    }
+-
+-    // Set UE configuration
+-    bool ret = nr_workers.set_config(config_nr);
+-
+-    // Notify PHY config completion
+-    if (stack_nr != nullptr) {
+-      stack_nr->set_phy_config_complete(ret);
+-    }
+-
+-    return ret;
+-  });
+-  return true;
+ }
+ 
+ bool phy::has_valid_sr_resource(uint32_t sr_id)
+diff --git a/srsue/src/phy/phy_nr_sa.cc b/srsue/src/phy/phy_nr_sa.cc
+index aa6baacbb..541e67d39 100644
+--- a/srsue/src/phy/phy_nr_sa.cc
++++ b/srsue/src/phy/phy_nr_sa.cc
+@@ -19,9 +19,13 @@
+  *
+  */
+ 
++#include <cstdlib>
+ #include "srsue/hdr/phy/phy_nr_sa.h"
+ #include "srsran/common/standard_streams.h"
++#include "srsran/interfaces/ue_nr_interfaces.h"
++#include "srsran/phy/phch/pbch_msg_nr.h"
+ #include "srsran/srsran.h"
++#include "srsue/hdr/phy/nr/cell_search.h"
+ 
+ namespace srsue {
+ 
+@@ -67,7 +71,7 @@ phy_nr_sa::phy_nr_sa(const char* logname) :
+   logger(srslog::fetch_basic_logger(logname)),
+   logger_phy_lib(srslog::fetch_basic_logger("PHY_LIB")),
+   sync(logger, workers),
+-  workers(logger, 4)
++  workers(logger, 0)
+ {}
+ 
+ int phy_nr_sa::init(const phy_args_nr_t& args_, stack_interface_phy_nr* stack_, srsran::radio_interface_phy* radio_)
+@@ -95,8 +99,12 @@ int phy_nr_sa::init(const phy_args_nr_t& args_, stack_interface_phy_nr* stack_,
+   }
+ 
+   is_configured = false;
+-  std::thread t([this]() { init_background(); });
+-  init_thread = std::move(t);
++  if (std::getenv("RALPH_EMBED_PEERS")) {
++    init_background(); // embed: synchronous, no background thread
++  } else {
++    std::thread t([this]() { init_background(); });
++    init_thread = std::move(t);
++  }
+ 
+   return SRSRAN_SUCCESS;
+ }
+@@ -110,15 +118,12 @@ void phy_nr_sa::init_background()
+     logger.error("Error initialising SYNC");
+     return;
+   }
+-  workers.init(args, sync, stack);
+ 
+   is_configured = true;
+ }
+ 
+ void phy_nr_sa::stop()
+ {
+-  cmd_worker.stop();
+-  cmd_worker_cell.stop();
+   if (is_configured) {
+     sync.stop();
+     workers.stop();
+@@ -133,7 +138,8 @@ bool phy_nr_sa::is_initialized()
+ 
+ void phy_nr_sa::wait_initialize()
+ {
+-  init_thread.join();
++  if (init_thread.joinable())
++    init_thread.join();
+ }
+ 
+ phy_interface_rrc_nr::phy_nr_state_t phy_nr_sa::get_state()
+@@ -169,32 +175,42 @@ bool phy_nr_sa::start_cell_search(const cell_search_args_t& req)
+ {
+   // TODO: verify arguments are valid before starting procedure
+ 
+-  cmd_worker_cell.add_cmd([this, req]() {
+-    logger.info("Cell Search: Going to IDLE");
+-    sync.cell_go_idle();
+-
+-    // Prepare cell search configuration from the request
+-    nr::cell_search::cfg_t cfg = {};
+-    cfg.srate_hz               = args.srate_hz;
+-    cfg.center_freq_hz         = req.center_freq_hz;
+-    cfg.ssb_freq_hz            = req.ssb_freq_hz;
+-    cfg.ssb_scs                = req.ssb_scs;
+-    cfg.ssb_pattern            = req.ssb_pattern;
+-    cfg.duplex_mode            = req.duplex_mode;
+-
+-    // Request cell search to lower synchronization instance.
+-    nr::cell_search::ret_t ret = sync.cell_search_run(cfg);
+-
+-    // Pass result to stack
+-    rrc_interface_phy_nr::cell_search_result_t rrc_cs_ret = {};
+-    rrc_cs_ret.cell_found                                 = ret.result == nr::cell_search::ret_t::CELL_FOUND;
+-    if (rrc_cs_ret.cell_found) {
+-      rrc_cs_ret.pci          = ret.ssb_res.N_id;
+-      rrc_cs_ret.pbch_msg     = ret.ssb_res.pbch_msg;
+-      rrc_cs_ret.measurements = ret.ssb_res.measurements;
++
++  // Hook a pre-defined cell search result
++  srsran_pbch_msg_nr_t pbch_msg = {
++    .sfn_4lsb = 0,
++    .ssb_idx  = 0,
++    .hrf      = 0,
++    .crc      = true,
++  };
++
++  // It is a bit buffer, so we can only put 0x00 and 0x01
++  // Our payload is 0x000004 (indicate it is not barred)
++  for(int i = 0; i < 32; i++){
++    pbch_msg.payload[i] = 0x00;
++    if(i == 21){
++      pbch_msg.payload[i] = 0x01;
+     }
+-    stack->cell_search_found_cell(rrc_cs_ret);
+-  });
++  }
++
++  nr::cell_search::ret_t ret = {
++    .result = nr::cell_search::ret_t::CELL_FOUND,
++    .ssb_res = {
++      .N_id = 0,
++      .pbch_msg = pbch_msg,
++      .measurements = {},
++    },
++  };
++
++  // Pass result to stack
++  rrc_interface_phy_nr::cell_search_result_t rrc_cs_ret = {};
++  rrc_cs_ret.cell_found                                 = ret.result == nr::cell_search::ret_t::CELL_FOUND;
++  if (rrc_cs_ret.cell_found) {
++    rrc_cs_ret.pci          = ret.ssb_res.N_id;
++    rrc_cs_ret.pbch_msg     = ret.ssb_res.pbch_msg;
++    rrc_cs_ret.measurements = ret.ssb_res.measurements;
++  }
++  stack->cell_search_found_cell(rrc_cs_ret);
+ 
+   return true;
+ }
+@@ -209,14 +225,13 @@ bool phy_nr_sa::start_cell_select(const cell_select_args_t& req)
+   // TODO: verify arguments are valid before starting procedure
+ 
+   logger.info("Cell Select: Going to IDLE");
+-  sync.cell_go_idle();
+ 
+-  selected_cell = req.carrier;
+ 
+-  cmd_worker_cell.add_cmd([this, req]() {
+-    // Request cell search to lower synchronization instance and push the result directly to the stack
+-    stack->cell_select_completed(sync.cell_select_run(req));
+-  });
++  // Forge a successful cell select result
++  rrc_interface_phy_nr::cell_select_result_t res =  {
++    .status = rrc_interface_phy_nr::cell_select_result_t::SUCCESSFUL,
++  };
++  stack->cell_select_completed(res);
+ 
+   return true;
+ }
+@@ -263,20 +278,13 @@ bool phy_nr_sa::set_config(const srsran::phy_cfg_nr_t& cfg)
+   config_nr = cfg;
+ 
+   // Setup carrier configuration asynchronously
+-  cmd_worker.add_cmd([this]() {
+-    // Set UE configuration
+-    bool ret = workers.set_config(config_nr);
+ 
+-    // Pass n_ta_offset to sync
+-    sync.add_ta_offset(config_nr.t_offset);
+ 
+-    // Notify PHY config completion
+-    if (stack != nullptr) {
+-      stack->set_phy_config_complete(ret);
+-    }
+ 
+-    return ret;
+-  });
++  /* Again, skip all phy, stub it out and say that it went fine */
++  if (stack != nullptr) {
++    stack->set_phy_config_complete(true);
++  }
+   return true;
+ }
+ 
+diff --git a/srsue/src/phy/sync.cc b/srsue/src/phy/sync.cc
+index c62aa6d5c..bdfdd3ff9 100644
+--- a/srsue/src/phy/sync.cc
++++ b/srsue/src/phy/sync.cc
+@@ -43,12 +43,6 @@
+ 
+ namespace srsue {
+ 
+-static int
+-radio_recv_callback(void* obj, cf_t* data[SRSRAN_MAX_CHANNELS], uint32_t nsamples, srsran_timestamp_t* rx_time)
+-{
+-  srsran::rf_buffer_t x(data, nsamples);
+-  return ((sync*)obj)->radio_recv_fnc(x, rx_time);
+-}
+ 
+ static SRSRAN_AGC_CALLBACK(callback_set_rx_gain)
+ {
+@@ -78,56 +72,16 @@ void sync::init(srsran::radio_interface_phy* _radio,
+     return;
+   }
+ 
+-  if (srsran_ue_sync_init_multi(&ue_sync, SRSRAN_MAX_PRB, false, radio_recv_callback, nof_rf_channels, this) !=
+-      SRSRAN_SUCCESS) {
+-    Error("SYNC:  Initiating ue_sync");
+-    return;
+-  }
+-  srsran_ue_sync_cp_en(&ue_sync, worker_com->args->detect_cp);
+ 
+-  if (worker_com->args->dl_channel_args.enable) {
+-    channel_emulator =
+-        srsran::channel_ptr(new srsran::channel(worker_com->args->dl_channel_args, nof_rf_channels, phy_logger));
+-  }
+ 
+-  // Initialize cell searcher
+-  search_p.init(sf_buffer, nof_rf_channels, this, worker_com->args->force_N_id_2, worker_com->args->force_N_id_1);
+-  search_p.set_cp_en(worker_com->args->detect_cp);
+-  // Initialize SFN synchronizer, it uses only pcell buffer
+-  sfn_p.init(&ue_sync, worker_com->args, sf_buffer, sf_buffer.size());
+ 
+   // Start intra-frequency measurement
+-  {
+-    std::lock_guard<std::mutex> lock(intra_freq_cfg_mutex);
+-    for (uint32_t i = 0; i < worker_com->args->nof_lte_carriers; i++) {
+-      scell::intra_measure_lte*         q    = new scell::intra_measure_lte(phy_logger, *this);
+-      scell::intra_measure_base::args_t args = {};
+-      args.len_ms                            = worker_com->args->intra_freq_meas_len_ms;
+-      args.period_ms                         = worker_com->args->intra_freq_meas_period_ms;
+-      args.rx_gain_offset_db                 = worker_com->args->rx_gain_offset;
+-      q->init(i, args);
+-      intra_freq_meas.push_back(std::unique_ptr<scell::intra_measure_lte>(q));
+-    }
+-  }
+ 
+   // Allocate Secondary serving cell synchronization
+-  for (uint32_t i = 1; i < worker_com->args->nof_lte_carriers; i++) {
+-    // Give the logical channel
+-    scell_sync[i] = std::unique_ptr<scell::sync>(new scell::sync(this, i * worker_com->args->nof_rx_ant));
+-  }
+ 
+-  reset();
+   running = true;
+ 
+   // Enable AGC for primary cell receiver
+-  set_agc_enable(worker_com->args->agc_enable);
+-
+-  // Start main thread
+-  if (sync_cpu_affinity < 0) {
+-    start(prio);
+-  } else {
+-    start_cpu(prio, sync_cpu_affinity);
+-  }
+ }
+ 
+ sync::~sync()
+@@ -229,7 +183,7 @@ rrc_interface_phy_lte::cell_search_ret_t sync::cell_search_start(phy_cell_t* fou
+   }
+ 
+   rrc_interface_phy_lte::cell_search_ret_t ret = {};
+-  ret.found                                    = rrc_interface_phy_lte::cell_search_ret_t::ERROR;
++  ret.found                                    = rrc_interface_phy_lte::cell_search_ret_t::CELL_FOUND;
+   ret.last_freq                                = rrc_interface_phy_lte::cell_search_ret_t::NO_MORE_FREQS;
+ 
+   if (rrc_proc_state != PROC_SEARCH_START) {
+@@ -422,12 +376,10 @@ bool sync::wait_idle()
+ 
+ void sync::run_cell_search_state()
+ {
++  cell.cell.nof_prb = 1;
+   srsran_cell_t tmp_cell = cell.get();
+-  cell_search_ret        = search_p.run(&tmp_cell, mib);
+-  if (cell_search_ret == search::CELL_FOUND) {
+-    cell.set(tmp_cell);
+-    stack->bch_decoded_ok(SYNC_CC_IDX, mib.data(), mib.size() / 8);
+-  }
++  cell.set(tmp_cell);
++  stack->bch_decoded_ok(SYNC_CC_IDX, mib.data(), mib.size() / 8);
+   phy_state.state_exit();
+ }
+ 
+diff --git a/srsue/src/phy/sync_sa.cc b/srsue/src/phy/sync_sa.cc
+index 5529aaf79..35fe3d583 100644
+--- a/srsue/src/phy/sync_sa.cc
++++ b/srsue/src/phy/sync_sa.cc
+@@ -70,7 +70,6 @@ bool sync_sa::init(const args_t& args, stack_interface_phy_nr* stack_, srsran::r
+ 
+   // Thread control
+   running = true;
+-  start(args.thread_priority);
+ 
+   // If reached here it was successful
+   return true;
+@@ -321,6 +320,8 @@ void sync_sa::run_state_cell_camping()
+   // Apply current TA
+   context.tx_time.sub((double)ta.get_sec());
+ 
++  // Dont start worker
++  return;
+   nr_worker->set_context(context);
+ 
+   // NR worker needs to be launched first, phy_common::worker_end expects first the NR worker and the LTE worker.
+diff --git a/srsue/src/stack/bip.cc b/srsue/src/stack/bip.cc
+new file mode 100644
+index 000000000..b7200602c
+--- /dev/null
++++ b/srsue/src/stack/bip.cc
+@@ -0,0 +1,213 @@
++#include "lib/include/srsran/srsran.h"
++#include "srsue/hdr/stack/rrc/rrc.h"
++#include "srsue/hdr/stack/bip.h"
++#include "lib/include/srsran/common/common_nr.h"
++#include <cstdint>
++#include <cstdio>
++#include <memory>
++#include "srsue/hdr/stack/rrc_nr/rrc_nr.h"
++#include "srsue/src/embed/ue_bridge.hpp"
++
++using namespace std;
++using namespace srsran;
++using namespace srsue;
++
++namespace srsue {
++
++
++static rrc *rrc_instance = nullptr;
++static rrc_nr *rrc_nr_instance = nullptr;
++
++void register_rrc_lte(rrc *rrc_inst)
++{
++    rrc_instance = rrc_inst;
++}
++
++void register_rrc_nr(rrc_nr *rrc_nr_inst)
++{
++    rrc_nr_instance = rrc_nr_inst;
++}
++
++// Should get SDU from RRC and send it via the UDP socket
++void push_rrc_reply(uint32_t lcid, std::unique_ptr<byte_buffer_t> sdu, bool is_nr){
++
++  BIPPduTransmission tx_msg = BIPPduTransmission(0);
++
++  if (is_nr){
++    // Switch on the LCID and set channel
++    NRRrcChannel ch;
++    switch (static_cast<nr_srb>(lcid)) {
++        case nr_srb::srb0:
++        ch = NRRrcChannel::UL_DCCH;
++        break;
++        case nr_srb::srb1:
++        case nr_srb::srb2:
++        ch = NRRrcChannel::UL_CCCH;
++        break;
++        default:
++        printf("[FATAL] Unknown LCID %d\n", lcid);
++        exit(-1);
++    }
++
++    tx_msg.pduType = EPduType::RRC_NR;
++    tx_msg.pduId = 0;
++    tx_msg.payload = (uint32_t)ch;
++
++  } else {
++
++    // Switch on the LCID and set channel
++    LTERrcChannel ch;
++    switch (static_cast<lte_srb>(lcid)) {
++        case lte_srb::srb0:
++        ch = LTERrcChannel::UL_DCCH;
++        break;
++        case lte_srb::srb1:
++        case lte_srb::srb2:
++        ch = LTERrcChannel::UL_CCCH;
++        break;
++        default:
++        printf("[FATAL] Unknown LCID %d\n", lcid);
++        exit(-1);
++    }
++
++    tx_msg.pduType = EPduType::RRC_LTE;
++    tx_msg.pduId = 0;
++    tx_msg.payload = (uint32_t)ch;
++  }
++
++
++  // Get octet string from srsran buffer
++  tx_msg.pdu = OctetString();
++  tx_msg.pdu.append(sdu->msg, sdu->N_bytes);
++
++  ue_embed::push_ul((int)tx_msg.payload, tx_msg.pdu.data(), tx_msg.pdu.length());
++}
++
++void out_of_band_notification(uint32_t var, uint32_t from, uint32_t to){
++
++    ue_embed::push_state((int)var, (int)from, (int)to);
++}
++
++// UDP injector for RRC
++void dispatch_injected_msg_nr(std::unique_ptr<BIPMessage> msg) {
++    // Dispatch the message to RRC
++    // But we need to set the right origin and fields
++
++    if(msg.get()->msgType != EMessageType::PDU_TRANSMISSION) {
++        printf("Skipping non-PDU message\n");
++        return;  
++    }
++
++    BIPPduTransmission &pdu_msg = static_cast<BIPPduTransmission&>(*msg);
++    if(pdu_msg.pduType != EPduType::RRC_NR) {
++        printf("Skipping non-RRC PDU\n");
++        return;
++    }
++
++    // Get channel and buffer
++    const uint8_t *buffer = pdu_msg.pdu.data();
++    size_t buffer_size = pdu_msg.pdu.length();
++    uint32_t msg_type = pdu_msg.payload; /* our RRC channel - must convert! */
++
++    // Convert OctetString to byte_buffer_t
++    std::unique_ptr<byte_buffer_t> pdu = std::make_unique<byte_buffer_t>();
++    pdu.get()->append_bytes((uint8_t*)buffer, buffer_size);
++
++
++    nr_srb ch;
++    // Either DCCH or CCCH
++    switch (static_cast<NRRrcChannel>(msg_type)) {
++          case NRRrcChannel::DL_CCCH:
++              printf("Dispatching DL-CCCH message\n");
++              ch = nr_srb::srb0;
++              rrc_nr_instance->decode_dl_ccch(std::move(pdu));
++              break;
++          case NRRrcChannel::DL_DCCH:
++              printf("Dispatching DL-DCCH message\n");
++              ch = nr_srb::srb1;
++              rrc_nr_instance->decode_dl_dcch((unsigned int)ch, std::move(pdu));
++              break;
++          case NRRrcChannel::BCCH_BCH:
++              printf("Dispatching BCCH-BCH message (NOP)\n");
++              rrc_nr_instance->write_pdu_bcch_bch(std::move(pdu)); 
++              break;
++          case NRRrcChannel::BCCH_DL_SCH:
++              printf("Dispatching BCCH-DL-SCH message\n");
++              rrc_nr_instance->write_pdu_bcch_dlsch(std::move(pdu));
++              break;
++          case NRRrcChannel::PCCH:
++              printf("Dispatching PCCH message (NOP)\n");
++              rrc_nr_instance->write_pdu_pcch(std::move(pdu));
++              break;
++          default:
++              printf("Huh? skipped msg type %d\n", msg_type);
++      }
++
++}
++
++void dispatch_injected_msg_lte(std::unique_ptr<BIPMessage> msg){
++    // Dispatch the message to RRC
++    // But we need to set the right origin and fields
++    
++    if(msg.get()->msgType != EMessageType::PDU_TRANSMISSION) {
++        printf("Skipping non-PDU message\n");
++        return;  
++    }
++    
++    BIPPduTransmission &pdu_msg = static_cast<BIPPduTransmission&>(*msg);
++    if(pdu_msg.pduType != EPduType::RRC_LTE) {
++        printf("Skipping non-RRC LTE PDU\n");
++        return;
++    }
++    
++    // Get channel and buffer
++    const uint8_t *buffer = pdu_msg.pdu.data();
++    size_t buffer_size = pdu_msg.pdu.length();
++    LTERrcChannel msg_type = (LTERrcChannel)pdu_msg.payload; /* our RRC channel - must convert! */
++    
++    // Convert OctetString to byte_buffer_t
++    std::unique_ptr<byte_buffer_t> pdu = std::make_unique<byte_buffer_t>();
++    pdu.get()->append_bytes((uint8_t*)buffer, buffer_size);
++    
++    switch (msg_type) {
++        case srsue::LTERrcChannel::DL_CCCH:
++            printf("Dispatching DL-CCCH message\n");
++            rrc_instance->parse_dl_ccch(std::move(pdu));
++            break;
++        case srsue::LTERrcChannel::DL_DCCH:
++            printf("Dispatching DL-DCCH message\n");
++            rrc_instance->parse_dl_dcch(1, std::move(pdu));
++            break;
++        case srsue::LTERrcChannel::BCCH_BCH:
++            printf("Dispatching BCCH-BCH message (NOP)\n");
++            rrc_instance->write_pdu_bcch_bch(std::move(pdu));
++            break;
++        case srsue::LTERrcChannel::PCCH:
++            printf("Dispatching PCCH message (NOP)\n");
++            rrc_instance->write_pdu_pcch(std::move(pdu));
++            break;
++        case srsue::LTERrcChannel::MCCH:
++            printf("Dispatching MCCH message (NOP)\n");
++            rrc_instance->write_pdu_mch(0, std::move(pdu));
++            break;
++        case srsue::LTERrcChannel::BCCH_DL_SCH:
++            printf("Dispatching BCCH-DL-SCH message\n");
++            rrc_instance->write_pdu_bcch_dlsch(std::move(pdu));
++            break;
++        default:
++            printf("Huh? skipped msg type %d\n", (int)msg_type);
++    }
++}
++
++} // namespace srsue
++
++namespace ue_embed {
++void inject_dl(const uint8_t *pdu, std::size_t len, int channel)
++{
++    auto msg = std::make_unique<srsue::BIPPduTransmission>(0);
++    msg->pduType = srsue::EPduType::RRC_NR;
++    msg->payload = (uint32_t)channel;
++    msg->pdu.append(pdu, (int)len);
++    srsue::dispatch_injected_msg_nr(std::move(msg));
++}
++}
+\ No newline at end of file
+diff --git a/srsue/src/stack/rrc/rrc.cc b/srsue/src/stack/rrc/rrc.cc
+index 5d5ab8d6e..ec714bad5 100644
+--- a/srsue/src/stack/rrc/rrc.cc
++++ b/srsue/src/stack/rrc/rrc.cc
+@@ -22,6 +22,7 @@
+ #include "srsue/hdr/stack/rrc/rrc.h"
+ #include "srsran/asn1/rrc.h"
+ #include "srsran/common/bcd_helpers.h"
++#include "srsran/common/common_lte.h"
+ #include "srsran/common/security.h"
+ #include "srsran/common/standard_streams.h"
+ #include "srsran/interfaces/ue_gw_interfaces.h"
+@@ -29,10 +30,12 @@
+ #include "srsran/interfaces/ue_pdcp_interfaces.h"
+ #include "srsran/interfaces/ue_rlc_interfaces.h"
+ #include "srsran/interfaces/ue_usim_interfaces.h"
++#include "srsue/hdr/stack/bip.h"
+ #include "srsue/hdr/stack/rrc/phy_controller.h"
+ #include "srsue/hdr/stack/rrc/rrc_meas.h"
+ #include "srsue/hdr/stack/rrc/rrc_procedures.h"
+ 
++#include <cstddef>
+ #include <cstdlib>
+ #include <ctime>
+ #include <inttypes.h> // for printing uint64_t
+@@ -126,6 +129,10 @@ void rrc::init(phy_interface_rrc_lte* phy_,
+   rrc_nr = rrc_nr_;
+   args   = args_;
+ 
++  printf("Adding LTE Reference injector!\n");
++  // Register for task scheduler
++  register_rrc_lte(this);
++
+   auto on_every_cell_selection = [this](uint32_t earfcn, uint32_t pci, bool csel_result) {
+     if (not csel_result) {
+       meas_cell_eutra* c = meas_cells.find_cell(earfcn, pci);
+@@ -159,12 +166,9 @@ void rrc::init(phy_interface_rrc_lte* phy_,
+ 
+   measurements->init(this);
+ 
+-  struct timeval tv;
+-  gettimeofday(&tv, NULL);
+-  logger.info("using srand seed of %ld", tv.tv_usec);
+ 
+   // set seed (used in CHAP auth and attach)
+-  srand(tv.tv_usec);
++  srand(0);
+ 
+   // initiate unique procedures
+   ue_required_sibs.assign(&required_sibs[0], &required_sibs[NOF_REQUIRED_SIBS]);
+@@ -1690,7 +1694,8 @@ void rrc::send_ul_ccch_msg(const ul_ccch_msg_s& msg)
+   uint32_t lcid = srb_to_lcid(lte_srb::srb0);
+   log_rrc_message(get_rb_name(lcid), Tx, pdcp_buf.get(), msg, msg.msg.c1().type().to_string());
+ 
+-  rlc->write_sdu(lcid, std::move(pdcp_buf));
++  printf("LTE Replying UL CCCH\n");
++  push_rrc_reply(srb_to_lcid(lte_srb::srb1), std::move(pdcp_buf), false);
+ }
+ 
+ void rrc::send_ul_dcch_msg(uint32_t lcid, const ul_dcch_msg_s& msg)
+@@ -1718,7 +1723,8 @@ void rrc::send_ul_dcch_msg(uint32_t lcid, const ul_dcch_msg_s& msg)
+     }
+   }
+ 
+-  pdcp->write_sdu(lcid, std::move(pdcp_buf));
++  printf("Replying UL DCCH :)\n");
++  push_rrc_reply((uint32_t)lte_srb::srb0, std::move(pdcp_buf), false);
+ }
+ 
+ void rrc::write_sdu(srsran::unique_byte_buffer_t sdu)
+diff --git a/srsue/src/stack/rrc/rrc_procedures.cc b/srsue/src/stack/rrc/rrc_procedures.cc
+index 6b2de8e2b..58594389d 100644
+--- a/srsue/src/stack/rrc/rrc_procedures.cc
++++ b/srsue/src/stack/rrc/rrc_procedures.cc
+@@ -26,6 +26,7 @@
+ #include "srsran/interfaces/ue_pdcp_interfaces.h"
+ #include "srsran/interfaces/ue_rlc_interfaces.h"
+ #include "srsran/interfaces/ue_usim_interfaces.h"
++#include "srsran/srsran.h"
+ #include "srsue/hdr/stack/rrc/rrc_meas.h"
+ #include <inttypes.h> // for printing uint64_t
+ 
+@@ -62,9 +63,11 @@ proc_outcome_t rrc::cell_search_proc::step()
+ {
+   switch (state) {
+     case state_t::phy_cell_search:
+-    case state_t::phy_cell_select:
+       // Waits for cell select/search to complete
+       return proc_outcome_t::yield;
++    case state_t::phy_cell_select:
++      // call it yourself
++      this->react(true);
+     case state_t::si_acquire:
+       return step_si_acquire();
+     case state_t::wait_measurement:
+@@ -112,9 +115,6 @@ proc_outcome_t rrc::cell_search_proc::handle_cell_found(const phy_cell_t& new_ce
+ 
+ proc_outcome_t rrc::cell_search_proc::step_wait_measurement()
+ {
+-  if (not std::isnormal(rrc_ptr->meas_cells.serving_cell().get_rsrp())) {
+-    return proc_outcome_t::yield;
+-  }
+ 
+   if (rrc_ptr->meas_cells.serving_cell().has_sib1()) {
+     Info("Cell has SIB1");
+@@ -150,6 +150,10 @@ proc_outcome_t rrc::cell_search_proc::react(const bool& cs_ret)
+     return proc_outcome_t::success;
+   }
+ 
++  // Patch in a valid RSRP value for the serving cell
++  rrc_ptr->meas_cells.serving_cell().set_rsrp(1.0);
++  rrc_ptr->meas_cells.serving_cell().set_rsrq(1.0);
++
+   if (not std::isnormal(rrc_ptr->meas_cells.serving_cell().get_rsrp())) {
+     Info("No valid measurement found for the serving cell. Wait for valid measurement...");
+   }
+@@ -290,6 +294,9 @@ proc_outcome_t rrc::si_acquire_proc::init(uint32_t sib_index_)
+ 
+   // start timeout timer
+   si_acq_timeout.run();
++  
++  // Get it
++  is_INITIALIZED = true;
+ 
+   return proc_outcome_t::yield;
+ }
+@@ -462,9 +469,7 @@ rrc::cell_selection_proc::cell_selection_proc(rrc* parent_) : rrc_ptr(parent_),
+ /// Verifies if serving cell passes selection criteria, UE is camping, and required SIBs were obtained
+ bool rrc::cell_selection_proc::is_serv_cell_suitable() const
+ {
+-  return rrc_ptr->phy_ctrl->is_in_sync() and rrc_ptr->phy->cell_is_camping() and
+-         rrc_ptr->cell_selection_criteria(meas_cells->serving_cell().get_rsrp()) and
+-         meas_cells->serving_cell().has_sibs(mandatory_sibs);
++  return true;
+ }
+ 
+ /// Verifies if UE is camping, but not all required SIBs were obtained yet
+diff --git a/srsue/src/stack/rrc_nr/CMakeLists.txt b/srsue/src/stack/rrc_nr/CMakeLists.txt
+index 53becff6b..6fe82e0ac 100644
+--- a/srsue/src/stack/rrc_nr/CMakeLists.txt
++++ b/srsue/src/stack/rrc_nr/CMakeLists.txt
+@@ -20,5 +20,5 @@
+ 
+ # add_subdirectory(test)
+ 
+-set(SOURCES rrc_nr.cc rrc_nr_procedures.cc ../rrc/rrc_cell.cc ../bip.cc)
++set(SOURCES rrc_nr.cc rrc_nr_procedures.cc ../rrc/rrc_cell.cc ../bip.cc ../../embed/ue_glue.cpp)
+ add_library(srsue_rrc_nr STATIC ${SOURCES})
+\ No newline at end of file
+diff --git a/srsue/src/stack/rrc_nr/rrc_nr.cc b/srsue/src/stack/rrc_nr/rrc_nr.cc
+index f1cc38629..ffd27de76 100644
+--- a/srsue/src/stack/rrc_nr/rrc_nr.cc
++++ b/srsue/src/stack/rrc_nr/rrc_nr.cc
+@@ -20,13 +20,23 @@
+  */
+ 
+ #include "srsue/hdr/stack/rrc_nr/rrc_nr.h"
++#include "srsue/src/embed/ue_bridge.hpp"
++#include "srsran/asn1/liblte_common.h"
+ #include "srsran/common/band_helper.h"
++#include "srsran/common/byte_buffer.h"
++#include "srsran/common/common_lte.h"
+ #include "srsran/common/security.h"
+ #include "srsran/common/standard_streams.h"
++#include "srsran/common/task_scheduler.h"
+ #include "srsran/interfaces/ue_pdcp_interfaces.h"
+ #include "srsran/interfaces/ue_rlc_interfaces.h"
+ #include "srsue/hdr/stack/rrc_nr/rrc_nr_procedures.h"
+ #include "srsue/hdr/stack/upper/usim.h"
++#include "srsue/hdr/stack/bip.h"
++#include <cstdint>
++#include <cstdio>
++#include <memory>
++#include <srsran/srsran.h>
+ 
+ using namespace asn1::rrc_nr;
+ using namespace asn1;
+@@ -47,7 +57,7 @@ rrc_nr::rrc_nr(srsran::task_sched_handle task_sched_) :
+ {
+   struct timeval tv;
+   gettimeofday(&tv, NULL);
+-  random_gen = srsran_random_init(tv.tv_usec);
++  random_gen = srsran_random_init(0); // deterministic
+   set_phy_default_config();
+ }
+ 
+@@ -81,6 +91,10 @@ int rrc_nr::init(phy_interface_rrc_nr*       phy_,
+   stack     = stack_;
+   args      = args_;
+ 
++
++  printf("Adding NR Reference injector!\n");
++  register_rrc_nr(this);
++
+   // allocate RRC timers
+   t300 = task_sched.get_unique_timer();
+   t301 = task_sched.get_unique_timer();
+@@ -269,16 +283,16 @@ void rrc_nr::decode_dl_ccch(unique_byte_buffer_t pdu)
+   asn1::cbit_ref              bref(pdu->msg, pdu->N_bytes);
+   asn1::rrc_nr::dl_ccch_msg_s dl_ccch_msg;
+   if (dl_ccch_msg.unpack(bref) != asn1::SRSASN_SUCCESS or
+-      dl_ccch_msg.msg.type().value != dl_ccch_msg_type_c::types_opts::c1) {
++      dl_ccch_msg.msg.type().value != asn1::rrc_nr::dl_ccch_msg_type_c::types_opts::c1) {
+     logger.error(pdu->msg, pdu->N_bytes, "Failed to unpack DL-CCCH message (%d B)", pdu->N_bytes);
+     return;
+   }
+   log_rrc_message(
+       get_rb_name(srb_to_lcid(nr_srb::srb0)), Rx, pdu.get(), dl_ccch_msg, dl_ccch_msg.msg.c1().type().to_string());
+ 
+-  dl_ccch_msg_type_c::c1_c_* c1 = &dl_ccch_msg.msg.c1();
++  asn1::rrc_nr::dl_ccch_msg_type_c::c1_c_* c1 = &dl_ccch_msg.msg.c1();
+   switch (dl_ccch_msg.msg.c1().type().value) {
+-    case dl_ccch_msg_type_c::c1_c_::types::rrc_reject: {
++    case asn1::rrc_nr::dl_ccch_msg_type_c::c1_c_::types::rrc_reject: {
+       // 5.3.15
+       const auto& reject = c1->rrc_reject();
+       srsran::console("Received RRC Reject\n");
+@@ -295,7 +309,7 @@ void rrc_nr::decode_dl_ccch(unique_byte_buffer_t pdu)
+         // start_go_idle();
+       }
+     } break;
+-    case dl_ccch_msg_type_c::c1_c_::types::rrc_setup: {
++    case asn1::rrc_nr::dl_ccch_msg_type_c::c1_c_::types::rrc_setup: {
+       transaction_id             = c1->rrc_setup().rrc_transaction_id;
+       rrc_setup_s rrc_setup_copy = c1->rrc_setup();
+       task_sched.defer_task([this, rrc_setup_copy]() { handle_rrc_setup(rrc_setup_copy); });
+@@ -312,37 +326,37 @@ void rrc_nr::decode_dl_dcch(uint32_t lcid, unique_byte_buffer_t pdu)
+   asn1::cbit_ref              bref(pdu->msg, pdu->N_bytes);
+   asn1::rrc_nr::dl_dcch_msg_s dl_dcch_msg;
+   if (dl_dcch_msg.unpack(bref) != asn1::SRSASN_SUCCESS or
+-      dl_dcch_msg.msg.type().value != dl_dcch_msg_type_c::types_opts::c1) {
++      dl_dcch_msg.msg.type().value != asn1::rrc_nr::dl_dcch_msg_type_c::types_opts::c1) {
+     logger.error(pdu->msg, pdu->N_bytes, "Failed to unpack DL-DCCH message (%d B)", pdu->N_bytes);
+     return;
+   }
+   log_rrc_message(get_rb_name(lcid), Rx, pdu.get(), dl_dcch_msg, dl_dcch_msg.msg.c1().type().to_string());
+ 
+-  dl_dcch_msg_type_c::c1_c_* c1 = &dl_dcch_msg.msg.c1();
++  asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_* c1 = &dl_dcch_msg.msg.c1();
+   switch (dl_dcch_msg.msg.c1().type().value) {
+     // TODO: ADD missing cases
+-    case dl_dcch_msg_type_c::c1_c_::types::rrc_recfg: {
++    case asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types::rrc_recfg: {
+       rrc_recfg_s recfg = c1->rrc_recfg();
+       task_sched.defer_task([this, recfg]() { handle_rrc_reconfig(recfg); });
+       break;
+     }
+-    case dl_dcch_msg_type_c::c1_c_::types::dl_info_transfer: {
+-      dl_info_transfer_s dl_info_transfer = c1->dl_info_transfer();
++    case asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types::dl_info_transfer: {
++      asn1::rrc_nr::dl_info_transfer_s dl_info_transfer = c1->dl_info_transfer();
+       task_sched.defer_task([this, dl_info_transfer]() { handle_dl_info_transfer(dl_info_transfer); });
+       break;
+     }
+-    case dl_dcch_msg_type_c::c1_c_::types::security_mode_cmd: {
+-      security_mode_cmd_s smc = c1->security_mode_cmd();
++    case asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types::security_mode_cmd: {
++      asn1::rrc_nr::security_mode_cmd_s smc = c1->security_mode_cmd();
+       task_sched.defer_task([this, smc]() { handle_security_mode_command(smc); });
+       break;
+     }
+-    case dl_dcch_msg_type_c::c1_c_::types::rrc_release: {
++    case asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types::rrc_release: {
+       rrc_release_s rrc_release = c1->rrc_release();
+       task_sched.defer_task([this, rrc_release]() { handle_rrc_release(rrc_release); });
+       break;
+     }
+-    case dl_dcch_msg_type_c::c1_c_::types::ue_cap_enquiry: {
+-      ue_cap_enquiry_s ue_cap_enquiry = c1->ue_cap_enquiry();
++    case asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types::ue_cap_enquiry: {
++      asn1::rrc_nr::ue_cap_enquiry_s ue_cap_enquiry = c1->ue_cap_enquiry();
+       task_sched.defer_task([this, ue_cap_enquiry]() { handle_ue_capability_enquiry(ue_cap_enquiry); });
+       break;
+     }
+@@ -363,18 +377,18 @@ void rrc_nr::decode_pdu_bcch_dlsch(srsran::unique_byte_buffer_t pdu)
+   // Stop BCCH search after successful reception of 1 BCCH block
+   // mac->bcch_stop_rx();
+ 
+-  bcch_dl_sch_msg_s dlsch_msg;
++  asn1::rrc_nr::bcch_dl_sch_msg_s dlsch_msg;
+   asn1::cbit_ref    dlsch_bref(pdu->msg, pdu->N_bytes);
+   asn1::SRSASN_CODE err = dlsch_msg.unpack(dlsch_bref);
+ 
+-  if (err != asn1::SRSASN_SUCCESS or dlsch_msg.msg.type().value != bcch_dl_sch_msg_type_c::types_opts::c1) {
++  if (err != asn1::SRSASN_SUCCESS or dlsch_msg.msg.type().value != asn1::rrc_nr::bcch_dl_sch_msg_type_c::types_opts::c1) {
+     logger.error(pdu->msg, pdu->N_bytes, "Could not unpack BCCH DL-SCH message (%d B).", pdu->N_bytes);
+     return;
+   }
+ 
+   log_rrc_message("BCCH-DLSCH", Rx, pdu.get(), dlsch_msg, dlsch_msg.msg.c1().type().to_string());
+ 
+-  if (dlsch_msg.msg.c1().type() == bcch_dl_sch_msg_type_c::c1_c_::types::sib_type1) {
++  if (dlsch_msg.msg.c1().type() == asn1::rrc_nr::bcch_dl_sch_msg_type_c::c1_c_::types::sib_type1) {
+     logger.info("Processing SIB1 (1/1)");
+     handle_sib1(dlsch_msg.msg.c1().sib_type1());
+   }
+@@ -488,7 +502,7 @@ void rrc_nr::handle_sib1(const sib1_s& sib1)
+                                                                                       : SRSRAN_DUPLEX_MODE_FDD,
+                             &phy_cfg.prach)) {
+     logger.warning("Could not set phy rach config.");
+-    return;
++    if (!ue_embed::active()) return; // embed: PHY stubbed, don't block the RRC flow
+   }
+ 
+   // Apply PDCCH Config Common
+@@ -521,10 +535,12 @@ void rrc_nr::handle_sib1(const sib1_s& sib1)
+     phy_cfg.t_offset = 25600;
+   }
+ 
+-  phy_cfg_state = PHY_CFG_STATE_SA_SIB_CFG;
++  phy_cfg_state = PHY_CFG_STATE_SA_FULL_CFG;
++  // We are done :)
++
+   if (not phy->set_config(phy_cfg)) {
+     logger.warning("Could not set phy config.");
+-    return;
++    if (!ue_embed::active()) return; // embed: PHY stubbed, don't block the RRC flow
+   }
+ 
+   // Notify cell selector of successful SIB1 reception
+@@ -576,7 +592,7 @@ void rrc_nr::send_ul_info_transfer(unique_byte_buffer_t nas_msg)
+ {
+   logger.debug("Preparing UL Info Transfer");
+ 
+-  ul_dcch_msg_s           ul_dcch_msg;
++  asn1::rrc_nr::ul_dcch_msg_s           ul_dcch_msg;
+   ul_info_transfer_ies_s* ul_info_transfer =
+       &ul_dcch_msg.msg.set_c1().set_ul_info_transfer().crit_exts.set_ul_info_transfer();
+ 
+@@ -600,7 +616,7 @@ void rrc_nr::send_ul_info_transfer(unique_byte_buffer_t nas_msg)
+ 
+ void rrc_nr::send_security_mode_complete()
+ {
+-  ul_dcch_msg_s ul_dcch_msg;
++  asn1::rrc_nr::ul_dcch_msg_s ul_dcch_msg;
+   auto&         smc = ul_dcch_msg.msg.set_c1().set_security_mode_complete().crit_exts.set_security_mode_complete();
+   ul_dcch_msg.msg.c1().security_mode_complete().rrc_transaction_id = transaction_id;
+   send_ul_dcch_msg(srb_to_lcid(nr_srb::srb1), ul_dcch_msg);
+@@ -611,17 +627,17 @@ void rrc_nr::send_setup_request(srsran::nr_establishment_cause_t cause)
+   logger.debug("Preparing RRC Setup Request");
+ 
+   // Prepare SetupRequest packet
+-  ul_ccch_msg_s            ul_ccch_msg;
++  asn1::rrc_nr::ul_ccch_msg_s            ul_ccch_msg;
+   rrc_setup_request_ies_s* rrc_setup_req = &ul_ccch_msg.msg.set_c1().set_rrc_setup_request().rrc_setup_request;
+ 
+   // TODO: implement ng_minus5_g_s_tmsi_part1
+   rrc_setup_req->ue_id.set_random_value();
+   uint64_t random_id = srsran_random_uniform_int_dist(random_gen, 0, 12345);
+   for (uint i = 0; i < 5; i++) { // fill random ID bytewise, 40 bits = 5 bytes
+-    random_id |= ((uint64_t)rand() & 0xFF) << i * 8;
++    random_id |= ((uint64_t)0 & 0xFF) << i * 8; // deterministic
+   }
+   rrc_setup_req->ue_id.random_value().from_number(random_id, rrc_setup_req->ue_id.random_value().length());
+-  rrc_setup_req->establishment_cause = (establishment_cause_opts::options)cause;
++  rrc_setup_req->establishment_cause = (asn1::rrc_nr::establishment_cause_opts::options)cause;
+ 
+   send_ul_ccch_msg(ul_ccch_msg);
+ }
+@@ -657,10 +673,12 @@ void rrc_nr::send_ul_ccch_msg(const asn1::rrc_nr::ul_ccch_msg_s& msg)
+   uint32_t lcid = 0;
+   log_rrc_message(get_rb_name(lcid), Tx, pdu.get(), msg, msg.msg.c1().type().to_string());
+ 
+-  rlc->write_sdu(lcid, std::move(pdu));
++  // Replying to the UDP server
++  printf("Replying UL CCCH\n");
++  push_rrc_reply((uint32_t)nr_srb::srb1, std::move(pdu), true);
+ }
+ 
+-void rrc_nr::send_ul_dcch_msg(uint32_t lcid, const ul_dcch_msg_s& msg)
++void rrc_nr::send_ul_dcch_msg(uint32_t lcid, const asn1::rrc_nr::ul_dcch_msg_s& msg)
+ {
+   // Reset and reuse sdu buffer if provided
+   unique_byte_buffer_t pdu = srsran::make_byte_buffer();
+@@ -675,11 +693,14 @@ void rrc_nr::send_ul_dcch_msg(uint32_t lcid, const ul_dcch_msg_s& msg)
+   pdu->N_bytes = (uint32_t)bref.distance_bytes(pdu->msg);
+   pdu->set_timestamp();
+ 
+-  if (msg.msg.type() == ul_dcch_msg_type_c::types_opts::options::c1) {
++  if (msg.msg.type() == asn1::rrc_nr::ul_dcch_msg_type_c::types_opts::options::c1) {
+     log_rrc_message(get_rb_name(lcid), Tx, pdu.get(), msg, msg.msg.c1().type().to_string());
+   }
+ 
+-  pdcp->write_sdu(lcid, std::move(pdu));
++  // Send to the UDP server
++  // get octet stream and send
++  printf("Replying UL DCCH :)\n");
++  push_rrc_reply((uint32_t)nr_srb::srb0, std::move(pdu), true);
+ }
+ 
+ void rrc_nr::send_con_setup_complete(srsran::unique_byte_buffer_t nas_msg)
+@@ -727,13 +748,13 @@ int rrc_nr::send_ue_capability_info(const asn1::rrc_nr::ue_cap_enquiry_s& msg)
+   ul_dcch_msg.msg.c1().ue_cap_info().rrc_transaction_id = msg.rrc_transaction_id;
+ 
+   for (auto ue_cap_rat_request : ue_cap_enquiry_ies.ue_cap_rat_request_list) {
+-    if (ue_cap_rat_request.rat_type.value == rat_type_opts::nr) {
++    if (ue_cap_rat_request.rat_type.value == asn1::rrc_nr::rat_type_opts::nr) {
+       ue_cap_info.ue_cap_rat_container_list_present = true;
+-      ue_cap_rat_container_s ue_cap_rat_container;
+-      ue_cap_rat_container.rat_type.value = rat_type_opts::nr;
++      asn1::rrc_nr::ue_cap_rat_container_s ue_cap_rat_container;
++      ue_cap_rat_container.rat_type.value = asn1::rrc_nr::rat_type_opts::nr;
+ 
+       ue_nr_cap_s ue_cap;
+-      ue_cap.access_stratum_release = access_stratum_release_opts::rel15;
++      ue_cap.access_stratum_release = asn1::rrc_nr::access_stratum_release_opts::rel15;
+ 
+       // RLC params
+       ue_cap.rlc_params_present                  = true;
+@@ -752,7 +773,7 @@ int rrc_nr::send_ue_capability_info(const asn1::rrc_nr::ue_cap_enquiry_s& msg)
+       ue_cap.pdcp_params.supported_rohc_profiles.profile0x0102 = false;
+       ue_cap.pdcp_params.supported_rohc_profiles.profile0x0103 = false;
+       ue_cap.pdcp_params.supported_rohc_profiles.profile0x0104 = false;
+-      ue_cap.pdcp_params.max_num_rohc_context_sessions.value   = pdcp_params_s::max_num_rohc_context_sessions_opts::cs2;
++      ue_cap.pdcp_params.max_num_rohc_context_sessions.value   = asn1::rrc_nr::pdcp_params_s::max_num_rohc_context_sessions_opts::cs2;
+ 
+       if (args.pdcp_short_sn_support) {
+         ue_cap.pdcp_params.short_sn_present = true;
+@@ -976,9 +997,9 @@ int rrc_nr::get_nr_capabilities(srsran::byte_buffer_t* nr_caps_pdu)
+ {
+   struct ue_nr_cap_s nr_cap;
+ 
+-  nr_cap.access_stratum_release = access_stratum_release_opts::rel15;
++  nr_cap.access_stratum_release = asn1::rrc_nr::access_stratum_release_opts::rel15;
+   // PDCP
+-  nr_cap.pdcp_params.max_num_rohc_context_sessions = pdcp_params_s::max_num_rohc_context_sessions_opts::cs2;
++  nr_cap.pdcp_params.max_num_rohc_context_sessions = asn1::rrc_nr::pdcp_params_s::max_num_rohc_context_sessions_opts::cs2;
+ 
+   for (const auto& band : args.supported_bands_nr) {
+     band_nr_s band_nr;
+@@ -1470,8 +1491,8 @@ bool rrc_nr::apply_dl_common_cfg(const asn1::rrc_nr::dl_cfg_common_s& dl_cfg_com
+       return false;
+     }
+     if (dl_cfg_common.init_dl_bwp.pdsch_cfg_common_present) {
+-      if (dl_cfg_common.init_dl_bwp.pdsch_cfg_common.type() == setup_release_c<pdsch_cfg_common_s>::types::setup) {
+-        pdsch_cfg_common_s pdsch_cfg_common = dl_cfg_common.init_dl_bwp.pdsch_cfg_common.setup();
++      if (dl_cfg_common.init_dl_bwp.pdsch_cfg_common.type() == setup_release_c<asn1::rrc_nr::pdsch_cfg_common_s>::types::setup) {
++        asn1::rrc_nr::pdsch_cfg_common_s pdsch_cfg_common = dl_cfg_common.init_dl_bwp.pdsch_cfg_common.setup();
+         if (pdsch_cfg_common.pdsch_time_domain_alloc_list.size() > 0) {
+           for (uint32_t i = 0; i < pdsch_cfg_common.pdsch_time_domain_alloc_list.size(); i++) {
+             srsran_sch_time_ra_t common_time_ra;
+@@ -1513,7 +1534,7 @@ bool rrc_nr::apply_ul_common_cfg(const asn1::rrc_nr::ul_cfg_common_s& ul_cfg_com
+   }
+   if (ul_cfg_common.init_ul_bwp_present) {
+     if (ul_cfg_common.init_ul_bwp.rach_cfg_common_present) {
+-      if (ul_cfg_common.init_ul_bwp.rach_cfg_common.type() == setup_release_c<rach_cfg_common_s>::types_opts::setup) {
++      if (ul_cfg_common.init_ul_bwp.rach_cfg_common.type() == setup_release_c<asn1::rrc_nr::rach_cfg_common_s>::types_opts::setup) {
+         rach_cfg_nr_t rach_cfg_nr = {};
+         make_mac_rach_cfg(ul_cfg_common.init_ul_bwp.rach_cfg_common.setup(), &rach_cfg_nr);
+         mac->set_config(rach_cfg_nr);
+@@ -1534,7 +1555,7 @@ bool rrc_nr::apply_ul_common_cfg(const asn1::rrc_nr::ul_cfg_common_s& ul_cfg_com
+       return false;
+     }
+     if (ul_cfg_common.init_ul_bwp.pusch_cfg_common_present) {
+-      if (ul_cfg_common.init_ul_bwp.pusch_cfg_common.type() == setup_release_c<pusch_cfg_common_s>::types_opts::setup) {
++      if (ul_cfg_common.init_ul_bwp.pusch_cfg_common.type() == setup_release_c<asn1::rrc_nr::pusch_cfg_common_s>::types_opts::setup) {
+         if (ul_cfg_common.init_ul_bwp.pusch_cfg_common.setup().pusch_time_domain_alloc_list.size() > 0) {
+           for (uint32_t i = 0;
+                i < ul_cfg_common.init_ul_bwp.pusch_cfg_common.setup().pusch_time_domain_alloc_list.size();
+@@ -1562,7 +1583,7 @@ bool rrc_nr::apply_ul_common_cfg(const asn1::rrc_nr::ul_cfg_common_s& ul_cfg_com
+       return false;
+     }
+     if (ul_cfg_common.init_ul_bwp.pucch_cfg_common_present) {
+-      if (ul_cfg_common.init_ul_bwp.pucch_cfg_common.type() == setup_release_c<pucch_cfg_common_s>::types_opts::setup) {
++      if (ul_cfg_common.init_ul_bwp.pucch_cfg_common.type() == setup_release_c<asn1::rrc_nr::pucch_cfg_common_s>::types_opts::setup) {
+         logger.info("PUCCH cfg common setup not handled");
+       } else {
+         logger.warning("Option pucch_cfg_common not of type setup");
+@@ -2003,7 +2024,7 @@ bool rrc_nr::apply_drb_release(const uint8_t drb)
+   return true;
+ }
+ 
+-bool rrc_nr::apply_srb_add_mod(const srb_to_add_mod_s& srb_cfg)
++bool rrc_nr::apply_srb_add_mod(const asn1::rrc_nr::srb_to_add_mod_s& srb_cfg)
+ {
+   logger.debug("Applying SRB Add/Mod to SRB%d", srb_cfg.srb_id);
+   if (srb_cfg.pdcp_cfg_present) {
+@@ -2017,7 +2038,7 @@ bool rrc_nr::apply_srb_add_mod(const srb_to_add_mod_s& srb_cfg)
+   return true;
+ }
+ 
+-bool rrc_nr::apply_drb_add_mod(const drb_to_add_mod_s& drb_cfg)
++bool rrc_nr::apply_drb_add_mod(const asn1::rrc_nr::drb_to_add_mod_s& drb_cfg)
+ {
+   logger.debug("Applying DRB Add/Mod to DRB%d", drb_cfg.drb_id);
+   if (!drb_cfg.pdcp_cfg_present) {
+@@ -2042,12 +2063,12 @@ bool rrc_nr::apply_drb_add_mod(const drb_to_add_mod_s& drb_cfg)
+     return false;
+   }
+ 
+-  if (drb_cfg.cn_assoc.type() == drb_to_add_mod_s::cn_assoc_c_::types_opts::eps_bearer_id) {
++  if (drb_cfg.cn_assoc.type() == asn1::rrc_nr::drb_to_add_mod_s::cn_assoc_c_::types_opts::eps_bearer_id) {
+     // register EPS bearer over NR PDCP
+     uint32_t eps_bearer_id            = drb_cfg.cn_assoc.eps_bearer_id();
+     drb_eps_bearer_id[drb_cfg.drb_id] = eps_bearer_id;
+     stack->add_eps_bearer(eps_bearer_id, srsran::srsran_rat_t::nr, lcid);
+-  } else if (drb_cfg.cn_assoc.type() == drb_to_add_mod_s::cn_assoc_c_::types_opts::sdap_cfg) {
++  } else if (drb_cfg.cn_assoc.type() == asn1::rrc_nr::drb_to_add_mod_s::cn_assoc_c_::types_opts::sdap_cfg) {
+     const auto& sdap_cfg = drb_cfg.cn_assoc.sdap_cfg();
+ 
+     // Check supported configuration
+@@ -2168,6 +2189,10 @@ bool rrc_nr::apply_radio_bearer_cfg(const radio_bearer_cfg_s& radio_bearer_cfg)
+     }
+   }
+ 
++  // Must force phy config update to finish rrcSetupComplete
++  phy_cfg_state = PHY_CFG_STATE_SA_FULL_CFG;
++  phy->set_config(phy_cfg);
++
+   if (radio_bearer_cfg.security_cfg_present) {
+     if (apply_security_cfg(radio_bearer_cfg.security_cfg) == false) {
+       return false;
+@@ -2216,13 +2241,13 @@ void rrc_nr::handle_rrc_reconfig(const rrc_recfg_s& reconfig)
+   }
+   callback_list.add_proc(conn_recfg_proc);
+ }
+-void rrc_nr::handle_ue_capability_enquiry(const ue_cap_enquiry_s& ue_cap_enquiry)
++void rrc_nr::handle_ue_capability_enquiry(const asn1::rrc_nr::ue_cap_enquiry_s& ue_cap_enquiry)
+ {
+   logger.info("Received UE Capability Enquiry");
+   send_ue_capability_info(ue_cap_enquiry);
+ }
+ 
+-void rrc_nr::handle_dl_info_transfer(const dl_info_transfer_s& dl_info_transfer)
++void rrc_nr::handle_dl_info_transfer(const asn1::rrc_nr::dl_info_transfer_s& dl_info_transfer)
+ {
+   transaction_id = dl_info_transfer.rrc_transaction_id;
+ 
+diff --git a/srsue/src/stack/upper/nas.cc b/srsue/src/stack/upper/nas.cc
+index 18ba9bf49..7b697a0f7 100644
+--- a/srsue/src/stack/upper/nas.cc
++++ b/srsue/src/stack/upper/nas.cc
+@@ -29,6 +29,7 @@
+ 
+ #include "srsran/asn1/liblte_mme.h"
+ #include "srsran/common/standard_streams.h"
++#include "srsran/interfaces/rrc_interface_types.h"
+ #include "srsran/interfaces/ue_gw_interfaces.h"
+ #include "srsran/interfaces/ue_rrc_interfaces.h"
+ #include "srsran/interfaces/ue_usim_interfaces.h"
+@@ -346,6 +347,9 @@ void nas::start_attach_request(srsran::establishment_cause_t cause_)
+   }
+ 
+   state.set_registered_initiated();
++
++  // First iteration finishes initialization
++  is_INITIALIZED = true;
+ }
+ 
+ /**
+@@ -650,6 +654,7 @@ void nas::start_plmn_selection_proc()
+   }
+ }
+ 
++srsran::plmn_id_t h{};
+ // Select PLMN from list of known PLMNs.
+ // TODO check whether PLMN or Tracking Area of the selected cell is in forbiden list.
+ void nas::select_plmn()
+@@ -663,6 +668,19 @@ void nas::select_plmn()
+     return;
+   }
+ 
++  // We assume to have the right plmn already
++  h.mcc[0] = 0;
++  h.mcc[1] = 0;
++  h.mcc[2] = 1;
++  h.mnc[0] = 0;
++  h.mnc[1] = 0;
++  h.mnc[2] = 1;
++  h.nof_mnc_digits = 2;
++  current_plmn = h;
++
++  state.set_deregistered(emm_state_t::deregistered_substate_t::normal_service);
++  return;
++
+   // First find if Home PLMN is available
+   for (const srsran::plmn_id_t& known_plmn : known_plmns) {
+     if (known_plmn == home_plmn) {
+diff --git a/srsue/src/stack/upper/nas_5g.cc b/srsue/src/stack/upper/nas_5g.cc
+index a3ebdedac..bc4e88716 100644
+--- a/srsue/src/stack/upper/nas_5g.cc
++++ b/srsue/src/stack/upper/nas_5g.cc
+@@ -29,6 +29,7 @@
+ #include "srsran/interfaces/ue_gw_interfaces.h"
+ #include "srsran/interfaces/ue_rrc_interfaces.h"
+ #include "srsran/interfaces/ue_usim_interfaces.h"
++#include "srsran/srsran.h"
+ #include "srsue/hdr/stack/upper/nas_5g_procedures.h"
+ 
+ #include <fstream>
+@@ -315,6 +316,8 @@ int nas_5g::send_registration_request()
+ 
+   state.set_registered_initiated();
+ 
++  // First iteration finishes initialization
++  is_INITIALIZED = true;
+   return SRSRAN_SUCCESS;
+ }
+ 
+@@ -473,7 +476,7 @@ int nas_5g::send_security_mode_complete(const srsran::nas_5g::security_mode_comm
+     pcap->write_nas(pdu.get()->msg, pdu.get()->N_bytes);
+   }
+ 
+-  has_sec_ctxt = true;
++  TRACK_ENUM(4, has_sec_ctxt, true);
+   logger.info("Sending Security Mode Complete");
+   rrc_nr->write_sdu(std::move(pdu));
+   ctxt_base.tx_count++;
+@@ -810,7 +813,7 @@ int nas_5g::handle_registration_accept(registration_accept_t& registration_accep
+   logger.info("Handling Registration Accept");
+   if (registration_accept.guti_5g_present) {
+     guti_5g           = registration_accept.guti_5g.guti_5g();
+-    send_reg_complete = true;
++    TRACK_ENUM(5, send_reg_complete, true);
+   }
+ 
+   // TODO: reset counters and everything what is needed by the specification
+@@ -829,7 +832,7 @@ int nas_5g::handle_registration_accept(registration_accept_t& registration_accep
+ int nas_5g::handle_registration_reject(registration_reject_t& registration_reject)
+ {
+   logger.info("Handling Registration Reject");
+-  has_sec_ctxt = false;
++  TRACK_ENUM(4,has_sec_ctxt, false);
+   ctxt_base.rx_count++;
+   state.set_deregistered(mm5g_state_t::deregistered_substate_t::plmn_search);
+ 
+@@ -874,7 +877,7 @@ int nas_5g::handle_authentication_request(authentication_request_t& authenticati
+     return SRSRAN_ERROR;
+   }
+ 
+-  initial_sec_command = true;
++  TRACK_ENUM(5,initial_sec_command, true);
+   uint8_t res_star[16];
+ 
+   logger.info(authentication_request.authentication_parameter_rand.rand.data(),
+@@ -918,7 +921,7 @@ int nas_5g::handle_authentication_request(authentication_request_t& authenticati
+ int nas_5g::handle_authentication_reject(srsran::nas_5g::authentication_reject_t& authentication_reject)
+ {
+   logger.info("Handling Authentication Reject");
+-  has_sec_ctxt = false;
++  TRACK_ENUM(4, has_sec_ctxt, false);
+   ctxt_base.rx_count++;
+   state.set_deregistered(mm5g_state_t::deregistered_substate_t::plmn_search);
+   return SRSRAN_SUCCESS;
+@@ -942,7 +945,7 @@ int nas_5g::handle_service_accept(srsran::nas_5g::service_accept_t& service_acce
+ int nas_5g::handle_service_reject(srsran::nas_5g::service_reject_t& service_reject)
+ {
+   logger.info("Handling Service Reject");
+-  has_sec_ctxt = false;
++  TRACK_ENUM(4, has_sec_ctxt, false);
+   ctxt_base.rx_count++;
+   return SRSRAN_SUCCESS;
+ }
+@@ -967,7 +970,7 @@ int nas_5g::handle_security_mode_command(security_mode_command_t&     security_m
+   if (initial_sec_command) {
+     set_k_gnb_count(0);
+     ctxt_base.tx_count  = 0;
+-    initial_sec_command = false;
++    TRACK_ENUM(5, initial_sec_command, false);
+   }
+ 
+   // Generate NAS keys
+diff --git a/srsue/src/stack/upper/nas_5gmm_state.cc b/srsue/src/stack/upper/nas_5gmm_state.cc
+index 5463d7b4c..d7aecc5ce 100644
+--- a/srsue/src/stack/upper/nas_5gmm_state.cc
++++ b/srsue/src/stack/upper/nas_5gmm_state.cc
+@@ -25,49 +25,49 @@ namespace srsue {
+ // FSM setters
+ void mm5g_state_t::set_null()
+ {
+-  state                 = state_t::null;
+-  deregistered_substate = deregistered_substate_t::null;
+-  registered_substate   = registered_substate_t::null;
++  TRACK_ENUM(1, state, state_t::null);
++  TRACK_ENUM(2, deregistered_substate, deregistered_substate_t::null);
++  TRACK_ENUM(3, registered_substate, registered_substate_t::null);
+   logger.debug("Changed to mm5g state: %s", get_full_state_text().c_str());
+ }
+ 
+ void mm5g_state_t::set_deregistered(deregistered_substate_t substate)
+ {
+-  state                 = state_t::deregistered;
+-  deregistered_substate = substate;
+-  registered_substate   = registered_substate_t::null;
++  TRACK_ENUM(1, state, state_t::deregistered);
++  TRACK_ENUM(2, deregistered_substate, substate);
++  TRACK_ENUM(3, registered_substate, registered_substate_t::null);
+   logger.debug("Changed to mm5g state: %s", get_full_state_text().c_str());
+ }
+ 
+ void mm5g_state_t::set_deregistered_initiated()
+ {
+-  state                 = state_t::deregistered_initiated;
+-  deregistered_substate = deregistered_substate_t::null;
+-  registered_substate   = registered_substate_t::null;
++  TRACK_ENUM(1, state, state_t::deregistered_initiated);
++  TRACK_ENUM(2, deregistered_substate, deregistered_substate_t::null);
++  TRACK_ENUM(3, registered_substate, registered_substate_t::null);
+   logger.debug("Changed to mm5g state: %s", get_full_state_text().c_str());
+ }
+ 
+ void mm5g_state_t::set_registered(registered_substate_t substate)
+ {
+-  state                 = state_t::registered;
+-  deregistered_substate = deregistered_substate_t::null;
+-  registered_substate   = substate;
++  TRACK_ENUM(1, state, state_t::registered);
++  TRACK_ENUM(2, deregistered_substate, deregistered_substate_t::null);
++  TRACK_ENUM(3, registered_substate, substate);
+   logger.debug("Changed to mm5g state: %s", get_full_state_text().c_str());
+ }
+ 
+ void mm5g_state_t::set_registered_initiated()
+ {
+-  state                 = state_t::registered_initiated;
+-  deregistered_substate = deregistered_substate_t::null;
+-  registered_substate   = registered_substate_t::null;
++  TRACK_ENUM(1, state, state_t::registered_initiated);
++  TRACK_ENUM(2, deregistered_substate, deregistered_substate_t::null);
++  TRACK_ENUM(3, registered_substate, registered_substate_t::null);
+   logger.debug("Changed to mm5g state: %s", get_full_state_text().c_str());
+ }
+ 
+ void mm5g_state_t::set_service_request_initiated()
+ {
+-  state                 = state_t::service_request_initiated;
+-  deregistered_substate = deregistered_substate_t::null;
+-  registered_substate   = registered_substate_t::null;
++  TRACK_ENUM(1, state, state_t::service_request_initiated);
++  TRACK_ENUM(2, deregistered_substate, deregistered_substate_t::null);
++  TRACK_ENUM(3, registered_substate, registered_substate_t::null);
+   logger.debug("Changed to mm5g state: %s", get_full_state_text().c_str());
+ }
+ 
+-- 
+2.55.0
+

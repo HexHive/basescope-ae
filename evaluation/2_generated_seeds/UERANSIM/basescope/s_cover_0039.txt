@@ -1,0 +1,1 @@
+["RRC-DLInformationTransfer-MM-RegistrationAccept0", "RRC-Release", "RRC-DLInformationTransfer-MM-AuthenticationRequest0", "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentReject", "RRC-DLInformationTransfer-MM-ServiceAccept0"]

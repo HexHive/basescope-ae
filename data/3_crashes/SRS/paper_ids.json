@@ -1,0 +1,31 @@
+{
+ "_README": [
+  "PAPER_MAPPING.md (one level up), in a form a script can read.  That file is the AUTHORITY",
+  "and this one is derived from it; if they disagree, PAPER_MAPPING.md is right and this",
+  "needs fixing.",
+  "",
+  "KEYED ON POC FILE NAME (no extension), which is what scripts/state_trigger.py has.  A POC",
+  "with no entry gets no ID and is reported as `?:<name>` -- visible, never silently",
+  "renamed.  Several POCs may carry the SAME paper id: the paper counts defects, and two",
+  "files can be one defect (see the footnotes in PAPER_MAPPING.md).",
+  "",
+  "`paper_state` is the State column of tab:bugs_found -- what the paper CLAIMS.  It is",
+  "printed next to the measurement so the two can be compared; nothing computes from it."
+ ],
+ "table": "tab:bugs_found",
+ "by_poc": {
+  "1b_guti_type_confusion_s_tmsi_heap_overflow": {
+   "paper": "S1",
+   "desc": "5G-GUTI type confusion, S-TMSI heap-overflow variant",
+   "type": "Type confusion",
+   "paper_state": "11/44"
+  },
+  "11_buffer_overflow_unchecked_bounds_on_spare_rrc_security_mode_algorithms": {
+   "paper": "S10",
+   "desc": "Unchecked Algorithm spare1 for RRC SecurityModeCommand",
+   "type": "Buffer Overread",
+   "paper_state": "44/44"
+  }
+ },
+ "paper_rows_without_a_poc": {}
+}

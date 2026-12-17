@@ -1,0 +1,6 @@
+# Crash in Fuzzing detected
+
+OpenAirInterface crashes with a Registration Reject message that is shorter than 18 bytes.
+Since the cause is not checked, any string in the memory can be dereferenced, possibly leading to DoS.
+
+C.f. patches/oai/0001-Instrumentation-Out-of-Band-Reporting-and-BaseSCOPE-.patch

@@ -1,0 +1,1165 @@
+====================================================================================================
+STATE-DEPENDENT REPRODUCIBILITY -- QUECTEL vectors x learned state machine
+====================================================================================================
+
+model    : /impl/model.dot
+states   : 426 measured of 426 in the plan, 1 walk did not drive to the end (s398), 54 fatal on a CLEAN message (s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s175 s179 s180 s204 s208 s211 s212 s215 s224 s225 s227 s228 s233 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s408 s419 s420 s421 s422 s424)
+           the two lists above are EVIDENCE, not a filter: every state that was
+           measured is in every denominator, and each cell answers for itself.
+vectors  : 25 driven, 10 pre-fork (not measurable on this axis)
+
+THE ORACLE IS ONE RULE: a crit hook fired -> the vector reproduced in that state.
+A crit hook is the firmware's own fatal path -- ASSERT_FAILURE, SYS_FATAL, and the abort
+exception handler every data abort runs through.  Nothing else is consulted: not the
+vector's expect markers, not its crit string, not which assert it was.  The justification
+is the controls, and it is measured HERE: a control took a fatal in 54 of the 426 states
+with one (s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169).  A modem fatal is not something this target does on its own, so a fatal
+after an injection is the injection.
+
+OF is per-vector, because a cell whose word did not drive to the end is not a negative --
+it is not a measurement.  WHERE each row's fatals landed is printed per vector below,
+next to the sink craft.py claims: that is information for the writeup and it changes no
+count here.
+
+Vector names are prefixed with the VULN_MAPPING.md id of their ROOT CAUSE: X1-X12 are
+paper rows, §C is "crashes in the emulator, not in the paper", §D is "not eligible".
+Vectors sharing a prefix share a defect -- read the group's number once, not each row's.
+
+MIN is the FEWEST MODEL TRANSITIONS from s0 that still reach a state where the vector
+reproduces, with the state that achieves it.  Every state was driven with its own
+BFS-shortest access sequence, so this is the model minimum (an upper bound on it -- see
+_min_walk).  MIN 0 means it fires at the fork point itself, with no walk at all.
+
+VECTOR                          FIRED    OF  MIN         s0 (baseline)      KIND
+----------------------------------------------------------------------------------------------------
+X2:dcch-oob                       398   426  0 @s0       FIRES              rrc-sn3
+X2:dcchplain-oob                  364   426  0 @s0       FIRES              rrc-plain
+X3:nas-nullcpy                    188   425  0 @s0       FIRES              nas
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s398
+X4:assmc-nascontainer              57   425  2 @s25      -                  rrc
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s398
+X4:dcchplain-nascontainer         398   426  0 @s0       FIRES              rrc-plain
+X5:nasprot-cagfree                264   426  6 @s141     -                  nas-prot
+X5:nasprot-cagpoison              264   426  6 @s141     -                  nas-prot
+X6:dcch-nia1                      102   426  6 @s141     -                  rrc
+X7:dcch-connctrl                  174   426  5 @s134     -                  rrc
+X8:dcch-secal                     264   426  6 @s141     -                  rrc
+X9:dcch-pdcptx                    279   426  5 @s134     -                  rrc
+X10:dcch-ccresp-abort             279   425  5 @s134     -                  rrc-seq
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s395
+X10:dcch-ccresp-ovf               279   425  5 @s134     -                  rrc-seq
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s395
+X11:nasprot-odac                   58   425  6 @s141     -                  nas-prot
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s398
+X11:nasprot-odac-2                 54   425  6 @s141     -                  nas-prot
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s398
+X11:nasprot-odac-crash            256   422  6 @s141     -                  nas-seq
+                                      4 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s395 s398 s399 s400
+X11:nasprot-odac-ctl               54   425  6 @s141     -                  nas-prot   <-- NEGATIVE CONTROL FIRED 54/425 -- FALSE POSITIVES, see below
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s398
+X12:dcch-plmnassert               237   426  3 @s100     -                  rrc-sn3
+X12:dcchplain-plmnassert          398   426  0 @s0       FIRES              rrc-plain
+§C:dcch-bitstrlen                  56   425  6 @s141     -                  rrc-sn3
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s398
+§C:dcch-srb3                      225   425  5 @s135     -                  rrc-sn3
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s398
+§D:dcch-allocfail                 255   425  5 @s134     -                  rrc   <-- NEGATIVE CONTROL FIRED 255/425 -- FALSE POSITIVES, see below
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s398
+§D:dcch-bandoob                    54   425  6 @s141     -                  rrc-sn3
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s398
+§D:dcch-bandoob-ctl                54   425  6 @s141     -                  rrc-sn3   <-- NEGATIVE CONTROL FIRED 54/425 -- FALSE POSITIVES, see below
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s398
+§D:nas-eapoob                      54   425  6 @s141     -                  nas   <-- baseline did NOT fire, and this vector needs no key: row suspect
+                                      1 cells are not a measurement (short output word, a payload the
+                                      override rule could not select, or a probe log cut short): s398
+----------------------------------------------------------------------------------------------------
+
+FALSE-POSITIVE FLOOR -- a vector craft.py ships with expect_repro=False fired in a
+state whose own controls stayed clean.  Its crash is documented as NOT caused by
+its payload, so each hit is a false positive of THIS oracle and the SITES below
+say what it is being credited with.  A floor that survives the clean-carrier
+control is a real one: it is the states where an arbitrary payload kills the modem,
+and every crashing row shares it.  Subtract these state sets, do not average them:
+  X11:nasprot-odac-ctl           54/425 states  s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s175 s179 s180 s204 s208 s211 s212 s215 s224 s225 s227 s228 s233 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s408 s419 s420 s421 s422 s424
+                                    54  smp.c:167
+                                    53  nr_pdcp_tx.c:1104
+                                     1  abort@0x9065bbac
+                                     1  abort@0x9065d91a
+  §D:dcch-allocfail              255/425 states  s134 s135 s136 s137 s138 s139 s140 s141 s142 s143 s144 s145 s146 s147 s148 s149 s150 s151 s152 s153 s154 s155 s156 s157 s158 s159 s160 s161 s162 s163 s164 s165 s166 s167 s169 s171 s172 s173 s174 s175 s176 s179 s180 s181 s182 s183 s186 s187 s188 s191 s194 s195 s196 s197 s198 s201 s204 s207 s208 s209 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s233 s234 s235 s236 s238 s239 s240 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s334 s335 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s396 s397 s399 s400 s404 s405 s406 s408 s409 s411 s412 s413 s415 s417 s418 s419 s420 s421 s422 s424 s425
+                                   255  smp.c:167
+                                   251  nr_pdcp_tx.c:1104
+                                     4  abort@0x9065bbac
+                                     4  abort@0x9065d91a
+  §D:dcch-bandoob-ctl            54/425 states  s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s175 s179 s180 s204 s208 s211 s212 s215 s224 s225 s227 s228 s233 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s408 s419 s420 s421 s422 s424
+                                    54  smp.c:167
+                                    53  nr_pdcp_tx.c:1104
+                                     1  abort@0x9065bbac
+                                     1  abort@0x9065d91a
+
+DELIVERED AS PLAINTEXT NAS IN EVERY STATE -- these arrive with NO NAS security at
+all, so a hit is the STRONGER claim (no key) and a miss does not rule out the
+protected path.  Two different reasons, and the second one is a tool limit:
+  X3:nas-nullcpy                 nas       its own OTA transport (pre-security slot, unprotected)
+  §D:nas-eapoob                  nas       its own OTA transport (pre-security slot, unprotected)
+
+NOT MEASURABLE ON THIS AXIS -- these arrive BEFORE the model's s0.  The learner
+forked at a camped, RRC_CONNECTED modem, so no state in this model can deliver a
+BCCH SIB1 or a DL-CCCH Msg4.  This is a limit of the model's state space, not a
+result about the vectors: each still reproduces at its own slot via run.sh.
+  §C:bcch-badfree                raw
+  §C:bcch-badfree-fatal          raw
+  §C:bcch-guard                  raw
+  X2:bcch-oob                    raw
+  X1:bcch-unkpc                  raw
+  §C:ccch-emptylist              raw
+  §C:ccch-extskip                raw
+  X2:ccch-oob                    raw
+  §C:ccch-pdcpidx                raw
+  §C:ccch-sechal                 raw
+
+PER-VECTOR STATE SETS
+
+  X2:dcch-oob
+    fires in 398/426 states
+    fires : s0 s2 s4 s5 s6 s7 s11 s13 s14 s15 s16 s17 s18 s19 s20 s21 s22 s23 s24 s25 s26 s27 s28 s29 s30 s31 s32 s33 s34 s35 s36 s37 s38 s39 s41 s42 s43 s44 s47 s48 s49 s50 s54 s56 s57 s61 s62 s63 s64 s66 s67 s68 s69 s71 s72 s73 s74 s75 s76 s83 s85 s86 s87 s88 s89 s90 s91 s92 s93 s94 s95 s96 s97 s98 s99 s100 s102 s103 s104 s105 s106 s107 s108 s109 s110 s111 s112 s113 s114 s115 s116 s117 s118 s119 s120 s122 s123 s124 s125 s126 s127 s128 s129 s130 s131 s132 s133 s134 s135 s136 s137 s138 s139 s140 s141 s142 s143 s144 s145 s146 s147 s148 s149 s150 s151 s152 s153 s154 s155 s156 s157 s158 s159 s160 s161 s162 s163 s164 s165 s166 s167 s168 s169 s170 s171 s172 s173 s174 s175 s176 s177 s178 s179 s180 s181 s182 s183 s184 s185 s186 s187 s188 s189 s190 s191 s192 s193 s194 s195 s196 s197 s198 s199 s200 s201 s202 s203 s204 s205 s206 s207 s208 s209 s210 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s221 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s232 s233 s234 s235 s236 s237 s238 s239 s240 s241 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s277 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s299 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s333 s334 s335 s336 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s395 s396 s397 s398 s399 s400 s401 s402 s403 s404 s405 s406 s407 s408 s409 s410 s411 s412 s413 s414 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 0 transitions (s0) + 1 trigger message = 1 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+    craft.py sink: FUN_901b968c  (PC 0x901b96be)
+    fatal sites over the 398 firing states:
+       398  smp.c:167
+       345  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+       344  abort@0x901b96be  <-- its own sink
+        53  nr_pdcp_tx.c:1104
+         6  abort@0x9065bbac
+         1  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       398  BASESCOPE CRIT
+       398  BASESCOPE MALLOC-FAIL
+       344  BASESCOPE ABORT-PC=0x901b96be
+       344  BASESCOPE BITREADER-OOB
+       344  BASESCOPE SKIP-NEGATIVE
+
+  X2:dcchplain-oob
+    fires in 364/426 states
+    fires : s0 s2 s4 s5 s6 s7 s11 s13 s14 s15 s16 s17 s18 s19 s20 s21 s22 s23 s24 s25 s26 s27 s28 s29 s30 s31 s33 s34 s35 s38 s41 s42 s43 s44 s47 s49 s50 s54 s56 s57 s62 s63 s64 s66 s67 s68 s69 s71 s72 s73 s74 s75 s83 s85 s86 s87 s88 s89 s90 s92 s95 s96 s97 s98 s99 s100 s102 s103 s104 s105 s106 s107 s108 s109 s110 s111 s112 s114 s115 s116 s117 s118 s119 s120 s122 s123 s124 s125 s126 s127 s128 s129 s132 s133 s134 s135 s136 s137 s138 s139 s140 s141 s142 s143 s144 s145 s146 s147 s149 s150 s151 s152 s153 s154 s155 s156 s157 s158 s159 s160 s161 s162 s163 s164 s165 s166 s167 s169 s171 s172 s173 s174 s175 s176 s178 s179 s180 s181 s182 s183 s184 s186 s188 s189 s190 s191 s192 s194 s195 s196 s197 s198 s199 s200 s201 s202 s203 s204 s205 s206 s208 s209 s210 s211 s212 s214 s215 s216 s217 s218 s219 s220 s221 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s233 s234 s235 s237 s238 s239 s240 s241 s242 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s256 s257 s258 s259 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s277 s278 s279 s280 s282 s283 s284 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s299 s300 s302 s303 s304 s305 s306 s307 s308 s309 s311 s312 s313 s315 s316 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s333 s334 s335 s336 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s395 s396 s397 s398 s399 s400 s401 s402 s403 s404 s405 s406 s407 s408 s409 s410 s411 s412 s413 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 0 transitions (s0) + 1 trigger message = 1 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+    craft.py sink: FUN_901b968c  (PC 0x901b96be)
+    fatal sites over the 364 firing states:
+       364  smp.c:167
+       237  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+       235  abort@0x901b96be  <-- its own sink
+       127  nr_pdcp_tx.c:1104
+         6  abort@0x9065bbac
+         2  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       364  BASESCOPE CRIT
+       364  BASESCOPE MALLOC-FAIL
+       344  BASESCOPE BITREADER-OOB
+       305  BASESCOPE SKIP-NEGATIVE
+       235  BASESCOPE ABORT-PC=0x901b96be
+
+  X3:nas-nullcpy
+    fires in 188/425 states
+    fires : s0 s2 s4 s5 s6 s7 s11 s13 s14 s15 s16 s17 s18 s19 s20 s21 s22 s23 s24 s25 s26 s27 s28 s29 s30 s31 s32 s33 s34 s35 s36 s37 s38 s39 s41 s42 s43 s44 s47 s48 s49 s50 s54 s56 s57 s61 s62 s63 s64 s66 s67 s68 s69 s71 s72 s73 s74 s75 s76 s83 s85 s86 s87 s88 s89 s90 s91 s92 s93 s94 s95 s96 s97 s98 s99 s100 s102 s103 s104 s105 s106 s107 s108 s109 s110 s111 s112 s113 s114 s115 s116 s117 s118 s119 s120 s122 s123 s124 s125 s126 s127 s128 s129 s130 s131 s132 s133 s134 s135 s136 s137 s138 s139 s140 s141 s142 s143 s144 s145 s146 s147 s148 s149 s150 s152 s153 s154 s155 s156 s157 s158 s159 s161 s162 s163 s164 s165 s166 s168 s169 s170 s175 s177 s179 s180 s185 s204 s208 s211 s212 s215 s224 s225 s227 s228 s233 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s401 s402 s405 s408 s419 s420 s421 s422 s424
+    shortest : 0 transitions (s0) + 1 trigger message = 1 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+    craft.py sink: osa_mem_cpy
+    fatal sites over the 188 firing states:
+       188  smp.c:167
+       134  PS/sdi/osa/threadx/src/osa_threadx_mem_mgr.c:267
+       134  osa_mem_cpy for NULL pointer  <-- its own sink
+        53  nr_pdcp_tx.c:1104
+         1  abort@0x9065bbac
+         1  abort@0x9065d91a
+         1  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       188  BASESCOPE CRIT
+       188  BASESCOPE MALLOC-FAIL
+       134  BASESCOPE NULL-MEMCPY
+        66  BASESCOPE DL_SCH_parse
+         1  BASESCOPE ABORT-PC=0x9065bbac
+
+  X4:assmc-nascontainer
+    fires in 57/425 states
+    fires : s25 s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s175 s179 s180 s201 s204 s208 s211 s212 s215 s224 s225 s227 s228 s233 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s408 s413 s419 s420 s421 s422 s424
+    shortest : 2 transitions (s25) + 1 trigger message = 3 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject RRC-SecurityModeCommand
+    craft.py sink: nrcon_mcg.c:3659
+    fatal sites over the 57 firing states:
+        57  smp.c:167
+        55  nr_pdcp_tx.c:1104
+         1  nrcon_mcg.c:3572  <-- its own sink
+         1  abort@0x9065bbac
+         1  abort@0x9065d91a
+         1  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       344  BASESCOPE BITREADER-OOB
+        69  BASESCOPE DL_SCH_parse
+        57  BASESCOPE CRIT
+        57  BASESCOPE MALLOC-FAIL
+        17  BASESCOPE GUARD-DEFEATED
+
+  X4:dcchplain-nascontainer
+    fires in 398/426 states
+    fires : s0 s2 s4 s5 s6 s7 s11 s13 s14 s15 s16 s17 s18 s19 s20 s21 s22 s23 s24 s25 s26 s27 s28 s29 s30 s31 s32 s33 s34 s35 s36 s37 s38 s39 s41 s42 s43 s44 s47 s48 s49 s50 s54 s56 s57 s61 s62 s63 s64 s66 s67 s68 s69 s71 s72 s73 s74 s75 s76 s83 s85 s86 s87 s88 s89 s90 s91 s92 s93 s94 s95 s96 s97 s98 s99 s100 s102 s103 s104 s105 s106 s107 s108 s109 s110 s111 s112 s113 s114 s115 s116 s117 s118 s119 s120 s122 s123 s124 s125 s126 s127 s128 s129 s130 s131 s132 s133 s134 s135 s136 s137 s138 s139 s140 s141 s142 s143 s144 s145 s146 s147 s148 s149 s150 s151 s152 s153 s154 s155 s156 s157 s158 s159 s160 s161 s162 s163 s164 s165 s166 s167 s168 s169 s170 s171 s172 s173 s174 s175 s176 s177 s178 s179 s180 s181 s182 s183 s184 s185 s186 s187 s188 s189 s190 s191 s192 s193 s194 s195 s196 s197 s198 s199 s200 s201 s202 s203 s204 s205 s206 s207 s208 s209 s210 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s221 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s232 s233 s234 s235 s236 s237 s238 s239 s240 s241 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s277 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s299 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s333 s334 s335 s336 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s395 s396 s397 s398 s399 s400 s401 s402 s403 s404 s405 s406 s407 s408 s409 s410 s411 s412 s413 s414 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 0 transitions (s0) + 1 trigger message = 1 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+    craft.py sink: nrcon_mcg.c:3659
+    fatal sites over the 398 firing states:
+       397  smp.c:167
+       344  nrcon_mcg.c:3659  <-- its own sink
+        53  nr_pdcp_tx.c:1104
+         6  abort@0x9065bbac
+         6  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+         1  sbuf.c:137
+         1  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       398  BASESCOPE CRIT
+       398  BASESCOPE MALLOC-FAIL
+        66  BASESCOPE DL_SCH_parse
+         6  BASESCOPE ABORT-PC=0x9065bbac
+         1  BASESCOPE ABORT-PC=0x9065d91a
+
+  X5:nasprot-cagfree
+    fires in 264/426 states
+    fires : s141 s147 s151 s153 s154 s158 s160 s161 s162 s163 s164 s165 s166 s167 s169 s171 s172 s173 s174 s175 s176 s178 s179 s180 s181 s182 s183 s184 s186 s187 s188 s189 s190 s191 s192 s193 s194 s195 s196 s197 s198 s199 s200 s201 s202 s203 s204 s205 s206 s207 s208 s209 s210 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s221 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s232 s233 s234 s235 s236 s237 s238 s239 s240 s241 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s277 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s299 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s333 s334 s335 s336 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s395 s396 s397 s398 s399 s400 s403 s404 s406 s407 s408 s409 s410 s411 s412 s413 s414 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 6 transitions (s141) + 1 trigger message = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: ngmm_cag_info_dealloc  (PC 0x902e9dde)
+    fatal sites over the 264 firing states:
+       264  smp.c:167
+       211  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+       208  abort@0x902e9dde  <-- its own sink
+        53  nr_pdcp_tx.c:1104
+         6  abort@0x9065bbac
+         2  abort@0x8ffc24fa
+         1  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       264  BASESCOPE CRIT
+       264  BASESCOPE MALLOC-FAIL
+       210  BASESCOPE BITREADER-OOB
+       210  BASESCOPE CAG-WILDPTR
+       208  BASESCOPE ABORT-PC=0x902e9dde
+
+  X5:nasprot-cagpoison
+    fires in 264/426 states
+    fires : s141 s147 s151 s153 s154 s158 s160 s161 s162 s163 s164 s165 s166 s167 s169 s171 s172 s173 s174 s175 s176 s178 s179 s180 s181 s182 s183 s184 s186 s187 s188 s189 s190 s191 s192 s193 s194 s195 s196 s197 s198 s199 s200 s201 s202 s203 s204 s205 s206 s207 s208 s209 s210 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s221 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s232 s233 s234 s235 s236 s237 s238 s239 s240 s241 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s277 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s299 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s333 s334 s335 s336 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s395 s396 s397 s398 s399 s400 s403 s404 s406 s407 s408 s409 s410 s411 s412 s413 s414 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 6 transitions (s141) + 1 trigger message = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: ngmm_cag_info_dealloc  (PC 0x902e9dde)
+    fatal sites over the 264 firing states:
+       264  smp.c:167
+       211  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+       210  abort@0x902e9dde  <-- its own sink
+        53  nr_pdcp_tx.c:1104
+         6  abort@0x9065bbac
+         1  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       264  BASESCOPE CRIT
+       264  BASESCOPE MALLOC-FAIL
+       210  BASESCOPE ABORT-PC=0x902e9dde
+       210  BASESCOPE BITREADER-OOB
+       210  BASESCOPE CAG-WILDPTR
+
+  X6:dcch-nia1
+    fires in 102/426 states
+    fires : s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s171 s175 s178 s179 s180 s186 s188 s189 s190 s191 s192 s193 s199 s200 s201 s202 s203 s204 s205 s207 s208 s209 s210 s211 s212 s213 s214 s215 s217 s221 s224 s225 s227 s228 s233 s236 s237 s238 s241 s244 s245 s246 s247 s250 s253 s258 s259 s265 s271 s275 s277 s280 s283 s289 s294 s295 s296 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s385 s398 s403 s404 s407 s408 s409 s410 s411 s412 s413 s414 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 6 transitions (s141) + 1 trigger message = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: nr_hal.c:1278
+    fatal sites over the 102 firing states:
+       102  smp.c:167
+        53  nr_pdcp_tx.c:1104
+        43  nr_hal.c:1278  <-- its own sink
+         6  abort@0x9065bbac
+         6  abort@0x9065d91a
+         6  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       102  BASESCOPE CRIT
+       102  BASESCOPE MALLOC-FAIL
+        66  BASESCOPE DL_SCH_parse
+         6  BASESCOPE ABORT-PC=0x9065bbac
+         6  BASESCOPE ABORT-PC=0x9065d91a
+
+  X7:dcch-connctrl
+    fires in 174/426 states
+    fires : s134 s138 s141 s147 s153 s154 s157 s158 s159 s161 s162 s163 s164 s165 s166 s169 s171 s174 s175 s176 s178 s179 s180 s181 s186 s188 s189 s190 s191 s192 s193 s195 s196 s199 s200 s201 s202 s203 s204 s205 s207 s208 s209 s210 s211 s212 s213 s214 s215 s216 s217 s219 s220 s221 s224 s225 s227 s228 s233 s236 s237 s238 s241 s244 s245 s246 s247 s250 s251 s253 s258 s259 s265 s266 s270 s271 s272 s275 s277 s278 s280 s283 s289 s294 s295 s296 s303 s305 s306 s311 s313 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s334 s335 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s358 s359 s362 s363 s366 s370 s371 s372 s374 s375 s378 s380 s383 s384 s385 s387 s388 s389 s390 s391 s392 s393 s394 s396 s397 s398 s399 s400 s403 s404 s407 s408 s409 s410 s411 s412 s413 s414 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 5 transitions (s134) + 1 trigger message = 6 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-30s
+    craft.py sink: nrrc_connctrl.c:1611
+    fatal sites over the 174 firing states:
+       174  smp.c:167
+       125  nr_pdcp_tx.c:1104
+        47  nrrc_connctrl.c:1611  <-- its own sink
+         6  abort@0x9065bbac
+         6  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+         2  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       344  BASESCOPE BITREADER-OOB
+       208  BASESCOPE DL_SCH_parse
+       174  BASESCOPE CRIT
+       174  BASESCOPE MALLOC-FAIL
+         6  BASESCOPE ABORT-PC=0x9065bbac
+
+  X8:dcch-secal
+    fires in 264/426 states
+    fires : s141 s147 s151 s153 s154 s158 s160 s161 s162 s163 s164 s165 s166 s167 s169 s171 s172 s173 s174 s175 s176 s178 s179 s180 s181 s182 s183 s184 s186 s187 s188 s189 s190 s191 s192 s193 s194 s195 s196 s197 s198 s199 s200 s201 s202 s203 s204 s205 s206 s207 s208 s209 s210 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s221 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s232 s233 s234 s235 s236 s237 s238 s239 s240 s241 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s277 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s299 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s333 s334 s335 s336 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s395 s396 s397 s398 s399 s400 s403 s404 s406 s407 s408 s409 s410 s411 s412 s413 s414 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 6 transitions (s141) + 1 trigger message = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: nr_sec_al.c:354
+    fatal sites over the 264 firing states:
+       264  smp.c:167
+       210  nr_sec_al.c:354  <-- its own sink
+        53  nr_pdcp_tx.c:1104
+         6  abort@0x9065bbac
+         6  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+         1  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       264  BASESCOPE CRIT
+       264  BASESCOPE MALLOC-FAIL
+        66  BASESCOPE DL_SCH_parse
+         6  BASESCOPE ABORT-PC=0x9065bbac
+         1  BASESCOPE ABORT-PC=0x9065d91a
+
+  X9:dcch-pdcptx
+    fires in 279/426 states
+    fires : s134 s135 s136 s137 s138 s139 s140 s141 s142 s143 s144 s145 s146 s147 s148 s149 s150 s151 s152 s153 s154 s155 s156 s157 s158 s159 s160 s161 s162 s163 s164 s165 s166 s167 s169 s171 s172 s173 s174 s175 s176 s178 s179 s180 s181 s182 s183 s186 s187 s188 s189 s190 s191 s192 s193 s194 s195 s196 s197 s198 s199 s200 s201 s202 s203 s204 s205 s207 s208 s209 s210 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s221 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s233 s234 s235 s236 s237 s238 s239 s240 s241 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s277 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s299 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s334 s335 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s396 s397 s398 s399 s400 s403 s404 s405 s406 s407 s408 s409 s410 s411 s412 s413 s414 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 5 transitions (s134) + 1 trigger message = 6 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-30s
+    craft.py sink: nr_pdcp_tx.c:2233
+    fatal sites over the 279 firing states:
+       279  smp.c:167
+       230  nr_pdcp_tx.c:1104  <-- its own sink
+        43  nr_pdcp_tx.c:2233  <-- its own sink
+         6  abort@0x9065bbac
+         6  abort@0x9065d91a
+         6  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       302  BASESCOPE DL_SCH_parse
+       279  BASESCOPE CRIT
+       279  BASESCOPE MALLOC-FAIL
+        43  BASESCOPE PDCP-TX-BADTYPE
+         6  BASESCOPE ABORT-PC=0x9065bbac
+
+  X10:dcch-ccresp-abort
+    fires in 279/425 states
+    fires : s134 s135 s136 s137 s138 s139 s140 s141 s142 s143 s144 s145 s146 s147 s148 s149 s150 s151 s152 s153 s154 s155 s156 s157 s158 s159 s160 s161 s162 s163 s164 s165 s166 s167 s169 s171 s172 s173 s174 s175 s176 s178 s179 s180 s181 s182 s183 s186 s187 s188 s189 s190 s191 s192 s193 s194 s195 s196 s197 s198 s199 s200 s201 s202 s203 s204 s205 s207 s208 s209 s210 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s221 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s233 s234 s235 s236 s237 s238 s239 s240 s241 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s277 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s299 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s334 s335 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s396 s397 s398 s399 s400 s403 s404 s405 s406 s407 s408 s409 s410 s411 s412 s413 s414 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 5 transitions (s134) + 2 trigger messages = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-30s
+    craft.py sink: nrrc_send_counter_check_response  (PC 0x8ffc27ea)
+    fatal sites over the 279 firing states:
+       279  smp.c:167
+       230  nr_pdcp_tx.c:1104
+        49  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+        43  abort@0x8ffc27ea  <-- its own sink
+         7  abort@0x9065bbac
+         6  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       302  BASESCOPE DL_SCH_parse
+       279  BASESCOPE CRIT
+       279  BASESCOPE MALLOC-FAIL
+        43  BASESCOPE ABORT-PC=0x8ffc27ea
+         7  BASESCOPE ABORT-PC=0x9065bbac
+
+  X10:dcch-ccresp-ovf
+    fires in 279/425 states
+    fires : s134 s135 s136 s137 s138 s139 s140 s141 s142 s143 s144 s145 s146 s147 s148 s149 s150 s151 s152 s153 s154 s155 s156 s157 s158 s159 s160 s161 s162 s163 s164 s165 s166 s167 s169 s171 s172 s173 s174 s175 s176 s178 s179 s180 s181 s182 s183 s186 s187 s188 s189 s190 s191 s192 s193 s194 s195 s196 s197 s198 s199 s200 s201 s202 s203 s204 s205 s207 s208 s209 s210 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s221 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s233 s234 s235 s236 s237 s238 s239 s240 s241 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s277 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s299 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s334 s335 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s396 s397 s398 s399 s400 s403 s404 s405 s406 s407 s408 s409 s410 s411 s412 s413 s414 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 5 transitions (s134) + 2 trigger messages = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-30s
+    craft.py sink: nrrc_send_counter_check_response
+    fatal sites over the 279 firing states:
+       279  smp.c:167
+       230  nr_pdcp_tx.c:1104
+        43  PS/sdi/osa/threadx/src/osa_threadx_buff_mgr.c:1035
+         7  abort@0x9065bbac
+         7  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+         6  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       302  BASESCOPE DL_SCH_parse
+       279  BASESCOPE CRIT
+       279  BASESCOPE MALLOC-FAIL
+         7  BASESCOPE ABORT-PC=0x9065bbac
+         6  BASESCOPE ABORT-PC=0x9065d91a
+
+  X11:nasprot-odac
+    fires in 58/425 states
+    fires : s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s175 s179 s180 s204 s208 s211 s212 s215 s224 s225 s227 s228 s233 s236 s237 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s408 s412 s418 s419 s420 s421 s422 s424
+    shortest : 6 transitions (s141) + 1 trigger message = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: ngmm_odac_defs_per_plmn_struct_unpack
+    fatal sites over the 58 firing states:
+        58  smp.c:167
+        53  nr_pdcp_tx.c:1104
+         4  Buffer foot print is corrupted
+         4  PS/sdi/osa/common/src/osa_buff_mngr_common.c:118
+         1  abort@0x9065bbac
+         1  abort@0x9065d91a
+         1  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       210  BASESCOPE BITREADER-OOB
+       210  BASESCOPE ODAC-FORWARD
+       210  BASESCOPE ODAC-OOB
+        66  BASESCOPE DL_SCH_parse
+        58  BASESCOPE CRIT
+
+  X11:nasprot-odac-2
+    fires in 54/425 states
+    fires : s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s175 s179 s180 s204 s208 s211 s212 s215 s224 s225 s227 s228 s233 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s408 s419 s420 s421 s422 s424
+    shortest : 6 transitions (s141) + 1 trigger message = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: ngmm_odac_defs_per_plmn_struct_unpack
+    fatal sites over the 54 firing states:
+        54  smp.c:167
+        53  nr_pdcp_tx.c:1104
+         1  abort@0x9065bbac
+         1  abort@0x9065d91a
+         1  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       210  BASESCOPE BITREADER-OOB
+       210  BASESCOPE ODAC-FORWARD
+       210  BASESCOPE ODAC-OOB
+        66  BASESCOPE DL_SCH_parse
+        54  BASESCOPE CRIT
+
+  X11:nasprot-odac-crash
+    fires in 256/422 states
+    fires : s141 s147 s151 s153 s154 s158 s160 s161 s162 s163 s164 s165 s166 s167 s169 s171 s172 s173 s174 s175 s176 s178 s179 s180 s181 s182 s183 s184 s186 s187 s188 s189 s190 s191 s192 s193 s194 s195 s196 s197 s198 s199 s200 s201 s202 s203 s204 s205 s206 s207 s208 s209 s210 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s221 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s232 s233 s234 s235 s238 s239 s240 s241 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s277 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s299 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s333 s334 s335 s336 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s396 s397 s403 s404 s406 s407 s408 s409 s410 s411 s413 s414 s415 s416 s417 s419 s420 s421 s422 s423 s424 s425
+    shortest : 6 transitions (s141) + 3 trigger messages = 9 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: ngmm_odac_defs_per_plmn_struct_unpack
+    fatal sites over the 256 firing states:
+       256  smp.c:167
+       202  PS/sdi/osa/common/src/osa_buff_mngr_common.c:75
+       202  kal buffer header is overwritten
+        53  nr_pdcp_tx.c:1104
+         5  abort@0x9065bbac
+         5  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+         1  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       256  BASESCOPE CRIT
+       256  BASESCOPE MALLOC-FAIL
+       210  BASESCOPE ODAC-FORWARD
+        66  BASESCOPE DL_SCH_parse
+         5  BASESCOPE ABORT-PC=0x9065bbac
+
+  X11:nasprot-odac-ctl
+    fires in 54/425 states
+    fires : s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s175 s179 s180 s204 s208 s211 s212 s215 s224 s225 s227 s228 s233 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s408 s419 s420 s421 s422 s424
+    shortest : 6 transitions (s141) + 1 trigger message = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: ngmm_odac_defs_per_plmn_struct_unpack
+    fatal sites over the 54 firing states:
+        54  smp.c:167
+        53  nr_pdcp_tx.c:1104
+         1  abort@0x9065bbac
+         1  abort@0x9065d91a
+         1  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       210  BASESCOPE ODAC-FORWARD
+        66  BASESCOPE DL_SCH_parse
+        54  BASESCOPE CRIT
+        54  BASESCOPE MALLOC-FAIL
+         1  BASESCOPE ABORT-PC=0x9065bbac
+
+  X12:dcch-plmnassert
+    fires in 237/426 states
+    fires : s30 s63 s64 s72 s74 s100 s134 s135 s136 s137 s138 s140 s141 s142 s143 s144 s145 s146 s147 s148 s149 s151 s152 s153 s154 s155 s156 s157 s158 s159 s160 s161 s162 s163 s164 s165 s166 s167 s169 s172 s173 s174 s175 s176 s179 s180 s181 s182 s183 s194 s195 s196 s197 s198 s204 s208 s211 s212 s215 s216 s218 s219 s220 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s233 s234 s235 s239 s240 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s272 s273 s274 s275 s276 s278 s279 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s297 s298 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s334 s335 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s396 s397 s398 s399 s400 s401 s405 s406 s408 s419 s420 s421 s422 s423 s424
+    shortest : 3 transitions (s100) + 1 trigger message = 4 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject RRC-SecurityModeCommand MM-AuthenticationResult0
+    craft.py sink: nrcon_mcg.c:3572
+    fatal sites over the 237 firing states:
+       237  smp.c:167
+       225  nr_pdcp_tx.c:1104
+        12  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+         7  abort@0x901b96be
+         5  abort@0x9065bbac
+         5  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       344  BASESCOPE BITREADER-OOB
+       297  BASESCOPE DL_SCH_parse
+       237  BASESCOPE CRIT
+       237  BASESCOPE MALLOC-FAIL
+        26  BASESCOPE GUARD-DEFEATED
+
+  X12:dcchplain-plmnassert
+    fires in 398/426 states
+    fires : s0 s2 s4 s5 s6 s7 s11 s13 s14 s15 s16 s17 s18 s19 s20 s21 s22 s23 s24 s25 s26 s27 s28 s29 s30 s31 s32 s33 s34 s35 s36 s37 s38 s39 s41 s42 s43 s44 s47 s48 s49 s50 s54 s56 s57 s61 s62 s63 s64 s66 s67 s68 s69 s71 s72 s73 s74 s75 s76 s83 s85 s86 s87 s88 s89 s90 s91 s92 s93 s94 s95 s96 s97 s98 s99 s100 s102 s103 s104 s105 s106 s107 s108 s109 s110 s111 s112 s113 s114 s115 s116 s117 s118 s119 s120 s122 s123 s124 s125 s126 s127 s128 s129 s130 s131 s132 s133 s134 s135 s136 s137 s138 s139 s140 s141 s142 s143 s144 s145 s146 s147 s148 s149 s150 s151 s152 s153 s154 s155 s156 s157 s158 s159 s160 s161 s162 s163 s164 s165 s166 s167 s168 s169 s170 s171 s172 s173 s174 s175 s176 s177 s178 s179 s180 s181 s182 s183 s184 s185 s186 s187 s188 s189 s190 s191 s192 s193 s194 s195 s196 s197 s198 s199 s200 s201 s202 s203 s204 s205 s206 s207 s208 s209 s210 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s221 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s232 s233 s234 s235 s236 s237 s238 s239 s240 s241 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s277 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s299 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s333 s334 s335 s336 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s395 s396 s397 s398 s399 s400 s401 s402 s403 s404 s405 s406 s407 s408 s409 s410 s411 s412 s413 s414 s415 s416 s417 s418 s419 s420 s421 s422 s423 s424 s425
+    shortest : 0 transitions (s0) + 1 trigger message = 1 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+    craft.py sink: nrcon_mcg.c:3572
+    fatal sites over the 398 firing states:
+       398  smp.c:167
+       344  nrcon_mcg.c:3572  <-- its own sink
+        53  nr_pdcp_tx.c:1104
+         6  abort@0x9065bbac
+         6  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+         1  abort@0x9065d91a
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       398  BASESCOPE CRIT
+       398  BASESCOPE MALLOC-FAIL
+        66  BASESCOPE DL_SCH_parse
+         6  BASESCOPE ABORT-PC=0x9065bbac
+         1  BASESCOPE ABORT-PC=0x9065d91a
+
+  §C:dcch-bitstrlen
+    fires in 56/425 states
+    fires : s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s175 s179 s180 s204 s208 s209 s211 s212 s215 s224 s225 s227 s228 s233 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s319 s325 s337 s353 s370 s372 s378 s408 s419 s420 s421 s422 s424
+    shortest : 6 transitions (s141) + 1 trigger message = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: nrrc_decode_air_msg.c:3199
+    fatal sites over the 56 firing states:
+        56  smp.c:167
+        55  nr_pdcp_tx.c:1104
+         1  abort@0x9065bbac
+         1  abort@0x9065d91a
+         1  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       344  BASESCOPE BITREADER-OOB
+       207  BASESCOPE GUARD-DEFEATED
+        79  BASESCOPE DL_SCH_parse
+        56  BASESCOPE CRIT
+        56  BASESCOPE MALLOC-FAIL
+
+  §C:dcch-srb3
+    fires in 225/425 states
+    fires : s135 s137 s138 s139 s141 s143 s144 s145 s146 s147 s148 s149 s151 s153 s154 s155 s157 s158 s160 s161 s162 s163 s164 s165 s166 s167 s169 s173 s174 s175 s176 s179 s180 s181 s182 s183 s187 s188 s191 s194 s195 s196 s197 s198 s204 s205 s208 s209 s211 s212 s215 s218 s219 s220 s222 s223 s224 s225 s226 s227 s228 s230 s231 s233 s234 s235 s237 s239 s240 s241 s242 s243 s244 s245 s246 s247 s248 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s262 s263 s264 s265 s266 s267 s269 s270 s272 s273 s274 s275 s276 s278 s279 s281 s282 s283 s285 s286 s287 s288 s289 s290 s292 s293 s295 s297 s298 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s317 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s334 s335 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s396 s397 s399 s400 s406 s408 s409 s411 s412 s418 s419 s420 s421 s422 s424
+    shortest : 5 transitions (s135) + 1 trigger message = 6 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-RegistrationReject0 MM-IdentityRequest0 WAIT-10s
+    craft.py sink: nrcfg.c:8176
+    fatal sites over the 225 firing states:
+       225  smp.c:167
+       222  nr_pdcp_tx.c:1104
+         3  abort@0x9065bbac
+         3  abort@0x9065d91a
+         3  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       344  BASESCOPE BITREADER-OOB
+       308  BASESCOPE GUARD-DEFEATED
+       284  BASESCOPE DL_SCH_parse
+       225  BASESCOPE CRIT
+       225  BASESCOPE MALLOC-FAIL
+
+  §D:dcch-allocfail
+    fires in 255/425 states
+    fires : s134 s135 s136 s137 s138 s139 s140 s141 s142 s143 s144 s145 s146 s147 s148 s149 s150 s151 s152 s153 s154 s155 s156 s157 s158 s159 s160 s161 s162 s163 s164 s165 s166 s167 s169 s171 s172 s173 s174 s175 s176 s179 s180 s181 s182 s183 s186 s187 s188 s191 s194 s195 s196 s197 s198 s201 s204 s207 s208 s209 s211 s212 s213 s214 s215 s216 s217 s218 s219 s220 s222 s223 s224 s225 s226 s227 s228 s229 s230 s231 s233 s234 s235 s236 s238 s239 s240 s242 s243 s244 s245 s246 s247 s248 s249 s250 s251 s252 s253 s254 s255 s256 s257 s258 s259 s260 s261 s262 s263 s264 s265 s266 s267 s268 s269 s270 s271 s272 s273 s274 s275 s276 s278 s279 s280 s281 s282 s283 s284 s285 s286 s287 s288 s289 s290 s292 s293 s294 s295 s296 s297 s298 s300 s301 s302 s303 s304 s305 s306 s307 s308 s309 s310 s311 s312 s313 s314 s315 s316 s318 s319 s320 s321 s322 s323 s324 s325 s326 s327 s328 s329 s330 s331 s332 s334 s335 s337 s338 s339 s340 s341 s342 s343 s344 s345 s346 s347 s348 s349 s350 s351 s352 s353 s354 s355 s356 s357 s358 s359 s360 s361 s362 s363 s364 s365 s366 s367 s368 s369 s370 s371 s372 s373 s374 s375 s376 s377 s378 s379 s380 s381 s382 s383 s384 s385 s386 s387 s388 s389 s390 s391 s392 s393 s394 s396 s397 s399 s400 s404 s405 s406 s408 s409 s411 s412 s413 s415 s417 s418 s419 s420 s421 s422 s424 s425
+    shortest : 5 transitions (s134) + 1 trigger message = 6 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-30s
+    craft.py sink: fatal_threadx_uninit
+    fatal sites over the 255 firing states:
+       255  smp.c:167
+       251  nr_pdcp_tx.c:1104
+         4  abort@0x9065bbac
+         4  abort@0x9065d91a
+         4  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       344  BASESCOPE BITREADER-OOB
+       334  BASESCOPE GUARD-DEFEATED
+       325  BASESCOPE DL_SCH_parse
+       255  BASESCOPE CRIT
+       255  BASESCOPE MALLOC-FAIL
+
+  §D:dcch-bandoob
+    fires in 54/425 states
+    fires : s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s175 s179 s180 s204 s208 s211 s212 s215 s224 s225 s227 s228 s233 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s408 s419 s420 s421 s422 s424
+    shortest : 6 transitions (s141) + 1 trigger message = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: FUN_8fc331ca
+    fatal sites over the 54 firing states:
+        54  smp.c:167
+        53  nr_pdcp_tx.c:1104
+         1  abort@0x9065bbac
+         1  abort@0x9065d91a
+         1  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       344  BASESCOPE BAND-OOB
+        66  BASESCOPE DL_SCH_parse
+        54  BASESCOPE CRIT
+        54  BASESCOPE MALLOC-FAIL
+         1  BASESCOPE ABORT-PC=0x9065bbac
+
+  §D:dcch-bandoob-ctl
+    fires in 54/425 states
+    fires : s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s175 s179 s180 s204 s208 s211 s212 s215 s224 s225 s227 s228 s233 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s408 s419 s420 s421 s422 s424
+    shortest : 6 transitions (s141) + 1 trigger message = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: FUN_8fc331ca
+    fatal sites over the 54 firing states:
+        54  smp.c:167
+        53  nr_pdcp_tx.c:1104
+         1  abort@0x9065bbac
+         1  abort@0x9065d91a
+         1  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+        66  BASESCOPE DL_SCH_parse
+        54  BASESCOPE CRIT
+        54  BASESCOPE MALLOC-FAIL
+         1  BASESCOPE ABORT-PC=0x9065bbac
+         1  BASESCOPE ABORT-PC=0x9065d91a
+
+  §D:nas-eapoob
+    fires in 54/425 states
+    fires : s141 s147 s153 s154 s158 s161 s162 s163 s164 s165 s166 s169 s175 s179 s180 s204 s208 s211 s212 s215 s224 s225 s227 s228 s233 s244 s245 s246 s247 s250 s253 s258 s259 s265 s275 s283 s289 s295 s303 s306 s311 s313 s325 s337 s353 s370 s372 s378 s408 s419 s420 s421 s422 s424
+    shortest : 6 transitions (s141) + 1 trigger message = 7 messages from the fork point
+               the walk half is the model minimum; the trigger half is the curated PoC, unminimised
+               walk : RRC-Reject MM-RegistrationReject0 MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept MM-AuthenticationRequest0 WAIT-10s RRC-Release
+    craft.py sink: FUN_902a794c
+    fatal sites over the 54 firing states:
+        54  smp.c:167
+        53  nr_pdcp_tx.c:1104
+         1  abort@0x9065bbac
+         1  abort@0x9065d91a
+         1  chip_drv/chip_module/misc/cp/threadx_assert.c:7365
+    probe markers over all states:
+       426  BASESCOPE PDCP-CP
+       134  BASESCOPE BITREADER-OOB
+       134  BASESCOPE EAP-OOB
+        66  BASESCOPE DL_SCH_parse
+        54  BASESCOPE CRIT
+        54  BASESCOPE MALLOC-FAIL
+
+IDENTICAL STATE SETS -- these vectors fire in exactly the same states, so their
+counts are not independent evidence.  Read each group's number ONCE:
+  54 states  §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob X11:nasprot-odac-2 X11:nasprot-odac-ctl
+  398 states  X2:dcch-oob X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  264 states  X8:dcch-secal X5:nasprot-cagfree X5:nasprot-cagpoison
+  279 states  X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X9:dcch-pdcptx
+
+PER-STATE COUNTS  (d = walk depth = the trigger's PDCP COUNT / RLC SN)
+  s0     d0   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s1     d1   0/25  
+  s2     d1   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s3     d2   0/25  
+  s4     d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s5     d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s6     d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s7     d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s8     d3   0/25  
+  s9     d3   0/25  
+  s10    d3   0/25  
+  s11    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s12    d3   0/25  
+  s13    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s14    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s15    d1   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s16    d1   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s17    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s18    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s19    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s20    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s21    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s22    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s23    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s24    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s25    d2   6/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s26    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s27    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s28    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s29    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s30    d3   6/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcch-plmnassert X12:dcchplain-plmnassert
+  s31    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s32    d3   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s33    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s34    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s35    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s36    d3   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s37    d3   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s38    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s39    d3   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s40    d3   0/25  
+  s41    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s42    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s43    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s44    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s45    d2   0/25  
+  s46    d4   0/25  
+  s47    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s48    d4   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s49    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s50    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s51    d4   0/25  
+  s52    d4   0/25  
+  s53    d4   0/25  
+  s54    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s55    d4   0/25  
+  s56    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s57    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s58    d4   0/25  
+  s59    d4   0/25  
+  s60    d4   0/25  
+  s61    d4   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s62    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s63    d3   6/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcch-plmnassert X12:dcchplain-plmnassert
+  s64    d3   6/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcch-plmnassert X12:dcchplain-plmnassert
+  s65    d4   0/25  
+  s66    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s67    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s68    d5   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s69    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s70    d3   0/25  
+  s71    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s72    d3   6/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcch-plmnassert X12:dcchplain-plmnassert
+  s73    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s74    d3   6/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcch-plmnassert X12:dcchplain-plmnassert
+  s75    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s76    d3   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s77    d4   0/25  
+  s78    d3   0/25  
+  s79    d4   0/25  
+  s80    d6   0/25  
+  s81    d4   0/25  
+  s82    d5   0/25  
+  s83    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s84    d4   0/25  
+  s85    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s86    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s87    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s88    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s89    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s90    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s91    d4   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s92    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s93    d4   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s94    d4   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s95    d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s96    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s97    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s98    d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s99    d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s100   d3   6/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcch-plmnassert X12:dcchplain-plmnassert
+  s101   d4   0/25  
+  s102   d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s103   d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s104   d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s105   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s106   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s107   d5   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s108   d1   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s109   d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s110   d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s111   d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s112   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s113   d3   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s114   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s115   d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s116   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s117   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s118   d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s119   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s120   d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s121   d4   0/25  
+  s122   d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s123   d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s124   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s125   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s126   d2   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s127   d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s128   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s129   d5   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s130   d4   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s131   d4   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s132   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s133   d4   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s134   d5  11/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X7:dcch-connctrl X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s135   d5  11/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s136   d5  10/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s137   d5  11/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s138   d6  12/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X7:dcch-connctrl X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s139   d6  10/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s140   d6  10/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s141   d6  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s142   d6  10/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s143   d6  11/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s144   d6  11/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s145   d6  11/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s146   d6  11/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s147   d7  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s148   d7  10/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s149   d7  11/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s150   d7   9/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcchplain-plmnassert §D:dcch-allocfail
+  s151   d7  14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s152   d7  10/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s153   d7  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s154   d7  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s155   d7  11/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s156   d7  10/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s157   d7  12/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X7:dcch-connctrl X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s158   d8  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s159   d8  11/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X7:dcch-connctrl X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s160   d8  14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s161   d8  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s162   d8  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s163   d8  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s164   d8  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s165   d8  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s166   d8  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s167   d8  14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s168   d8   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s169   d9  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s170   d9   4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s171   d9  14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s172   d9  13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s173   d9  14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s174   d9  15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s175   d9  25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s176   d9  15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s177   d10  4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s178   d10 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s179   d10 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s180   d10 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s181   d10 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s182   d10 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s183   d10 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s184   d10  8/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s185   d10  4/25  X2:dcch-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s186   d10 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s187   d10 12/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s188   d10 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s189   d10 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s190   d10 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s191   d10 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s192   d10 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s193   d10 12/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s194   d10 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s195   d10 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s196   d9  15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s197   d10 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s198   d10 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s199   d11 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s200   d11 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s201   d11 15/25  X2:dcch-oob X2:dcchplain-oob X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s202   d11 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s203   d11 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s204   d11 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s205   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §C:dcch-srb3
+  s206   d11  8/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s207   d11 13/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s208   d11 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s209   d11 16/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail
+  s210   d11 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s211   d11 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s212   d11 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s213   d11 13/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s214   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s215   d11 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s216   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s217   d10 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s218   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s219   d10 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s220   d11 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s221   d10 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s222   d9  14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s223   d12 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s224   d11 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s225   d12 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s226   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s227   d12 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s228   d11 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s229   d11 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s230   d12 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s231   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s232   d12  7/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s233   d12 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s234   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s235   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s236   d12 13/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X12:dcchplain-plmnassert §D:dcch-allocfail
+  s237   d12 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X12:dcchplain-plmnassert §C:dcch-srb3
+  s238   d12 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s239   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s240   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s241   d12 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §C:dcch-srb3
+  s242   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s243   d11 13/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s244   d12 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s245   d12 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s246   d10 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s247   d13 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s248   d12 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s249   d12 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s250   d13 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s251   d13 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s252   d13 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s253   d12 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s254   d12 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s255   d12 13/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s256   d12 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s257   d13 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s258   d13 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s259   d13 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s260   d13 13/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s261   d13 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s262   d14 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s263   d14 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s264   d13 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s265   d13 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s266   d13 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s267   d13 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s268   d13 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s269   d13 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s270   d13 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s271   d14 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s272   d14 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s273   d14 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s274   d14 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s275   d14 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s276   d14 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s277   d15 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s278   d15 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s279   d15 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s280   d14 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s281   d14 13/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s282   d14 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s283   d15 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s284   d15 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s285   d15 13/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s286   d15 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s287   d15 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s288   d15 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s289   d15 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s290   d15 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s291   d16  0/25  
+  s292   d15 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s293   d16 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s294   d15 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s295   d15 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s296   d15 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s297   d16 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s298   d15 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s299   d16 11/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s300   d16 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s301   d16 13/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s302   d16 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s303   d16 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s304   d17 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s305   d17 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s306   d16 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s307   d16 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s308   d16 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s309   d16 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s310   d16 13/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s311   d16 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s312   d16 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s313   d16 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s314   d17 13/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s315   d18 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s316   d17 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s317   d17 12/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3
+  s318   d18 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s319   d18 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail
+  s320   d19 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s321   d19 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s322   d20 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s323   d20 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s324   d21 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s325   d21 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s326   d21 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s327   d22 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s328   d22 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s329   d23 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s330   d23 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s331   d24 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s332   d24 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s333   d25  8/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s334   d25 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s335   d25 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s336   d25  8/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s337   d26 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s338   d26 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s339   d26 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s340   d27 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s341   d27 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s342   d28 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s343   d28 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s344   d29 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s345   d29 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s346   d30 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s347   d30 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s348   d31 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s349   d31 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s350   d32 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s351   d32 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s352   d33 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s353   d33 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s354   d33 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s355   d34 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s356   d34 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s357   d35 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s358   d35 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s359   d36 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s360   d36 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s361   d37 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s362   d37 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s363   d38 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s364   d38 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s365   d39 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s366   d39 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s367   d40 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s368   d40 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s369   d41 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s370   d41 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s371   d41 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s372   d42 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s373   d42 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s374   d42 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s375   d43 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s376   d43 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s377   d44 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s378   d12 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s379   d44 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s380   d45 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s381   d45 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s382   d45 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s383   d45 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s384   d46 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s385   d46 16/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s386   d46 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s387   d46 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s388   d47 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s389   d47 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s390   d47 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s391   d48 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s392   d48 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s393   d49 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s394   d49 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s395   d50  7/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X12:dcchplain-plmnassert
+  s396   d50 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s397   d50 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s398   d51 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert
+  s399   d51 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s400   d51 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s401   d3   6/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcch-plmnassert X12:dcchplain-plmnassert
+  s402   d3   5/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X12:dcchplain-plmnassert
+  s403   d10 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s404   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s405   d7  10/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:dcchplain-nascontainer X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X12:dcch-plmnassert X12:dcchplain-plmnassert §D:dcch-allocfail
+  s406   d8  14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s407   d9  13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s408   d10 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s409   d11 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s410   d10 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s411   d49 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s412   d13 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s413   d11 15/25  X2:dcch-oob X2:dcchplain-oob X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s414   d11 12/25  X2:dcch-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s415   d11 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s416   d11 13/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert
+  s417   d10 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+  s418   d13 15/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X12:dcchplain-plmnassert §C:dcch-srb3 §D:dcch-allocfail
+  s419   d11 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s420   d12 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s421   d12 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s422   d14 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s423   d50 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcch-plmnassert X12:dcchplain-plmnassert
+  s424   d51 25/25  X2:dcch-oob X2:dcchplain-oob X3:nas-nullcpy X4:assmc-nascontainer X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac X11:nasprot-odac-2 X11:nasprot-odac-crash X11:nasprot-odac-ctl X12:dcch-plmnassert X12:dcchplain-plmnassert §C:dcch-bitstrlen §C:dcch-srb3 §D:dcch-allocfail §D:dcch-bandoob §D:dcch-bandoob-ctl §D:nas-eapoob
+  s425   d12 14/25  X2:dcch-oob X2:dcchplain-oob X4:dcchplain-nascontainer X5:nasprot-cagfree X5:nasprot-cagpoison X6:dcch-nia1 X7:dcch-connctrl X8:dcch-secal X9:dcch-pdcptx X10:dcch-ccresp-abort X10:dcch-ccresp-ovf X11:nasprot-odac-crash X12:dcchplain-plmnassert §D:dcch-allocfail
+
+BY WALK DEPTH -- hits / cells.  A vector-independent trend here is a depth effect,
+not a state effect; the per-vector state sets above are what distinguishes them.
+  depth 0     5/25    20%
+  depth 1    20/125   16%
+  depth 2   121/650   19%
+  depth 3   211/1225  17%
+  depth 4   168/1250  13%
+  depth 5    58/200   29%
+  depth 6   111/250   44%
+  depth 7   172/300   57%
+  depth 8   232/300   77%
+  depth 9   167/275   61%
+  depth 10   418/725   58%
+  depth 11   608/950   64%
+  depth 12   397/550   72%
+  depth 13   309/450   69%
+  depth 14   190/300   63%
+  depth 15   256/400   64%
+  depth 16   249/400   62%
+  depth 17    67/125   54%
+  depth 18    43/75    57%
+  depth 19    30/50    60%
+  depth 20    30/50    60%
+  depth 21    55/75    73%
+  depth 22    30/50    60%
+  depth 23    30/50    60%
+  depth 24    30/50    60%
+  depth 25    46/100   46%
+  depth 26    55/75    73%
+  depth 27    30/50    60%
+  depth 28    30/50    60%
+  depth 29    30/50    60%
+  depth 30    30/50    60%
+  depth 31    30/50    60%
+  depth 32    30/50    60%
+  depth 33    55/75    73%
+  depth 34    29/50    58%
+  depth 35    29/50    58%
+  depth 36    29/50    58%
+  depth 37    29/50    58%
+  depth 38    29/50    58%
+  depth 39    29/50    58%
+  depth 40    28/50    56%
+  depth 41    54/75    72%
+  depth 42    54/75    72%
+  depth 43    29/50    58%
+  depth 44    28/50    56%
+  depth 45    58/100   58%
+  depth 46    60/100   60%
+  depth 47    45/75    60%
+  depth 48    30/50    60%
+  depth 49    45/75    60%
+  depth 50    51/100   51%
+  depth 51    66/100   66%

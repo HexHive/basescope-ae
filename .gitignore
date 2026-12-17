@@ -1,0 +1,27 @@
+# --- written by the AE harness (./ae.sh clean removes all of it) -----------------
+ae/results/
+learner/app/build/
+learner/.gradle/
+
+# --- written when the tools are run by hand ---------------------------------------
+run-out/
+fuzz-out/
+data/4_coverage_out/
+data/5_coverage_results/
+learner/app/logs/
+
+# state-triggerability scratch; the RESULTS (plan.json, results.jsonl, report.txt,
+# pocs/) are tracked, because the paper's State column is re-derived from them
+evaluation/3_state_triggerability/*/logs/
+evaluation/3_state_triggerability/*/inst*/
+evaluation/3_state_triggerability/*/results.jsonl.part
+
+# --- python / editors ---------------------------------------------------------------
+__pycache__/
+*.pyc
+*.egg-info/
+**/dist/
+trace-replayer/build/
+*.swp
+core
+core.*

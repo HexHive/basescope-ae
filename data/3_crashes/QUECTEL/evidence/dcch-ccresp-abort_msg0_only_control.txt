@@ -1,0 +1,46 @@
+[16:06:16] === 5. drive the attach ===
+[16:06:34]     t=15s AT=READY slog=62236
+[16:06:50]     t=30s AT=READY slog=88429
+[16:07:05]     t=45s AT=READY slog=106988
+[16:07:21]     t=60s AT=READY slog=126045
+[16:07:37]     t=75s AT=READY slog=126115
+[16:07:53]     t=90s AT=READY slog=131352
+[16:08:09]     t=105s AT=READY slog=133240
+[16:08:25]     t=120s AT=READY slog=135332
+[16:08:40]     t=135s AT=READY slog=137063
+[16:08:40] === 6. DL-DCCH slot map (what the gNB actually sent, in order) ===
+    *** RRC DL-DCCH SRB1 *** len=7 plaintext=28808fc00b6020
+    *** DL-DCCH INJECTION ARMED *** 32 bytes, count=1, skip=0, match=28866fc0
+    *** DL-DCCH #0 *** srb=1 len=7 head=28808fc00b6020
+    *** DL-DCCH #0 *** not the target, passing through
+    *** RRC DL-DCCH SRB1 *** len=45 plaintext=28854fc00ac0004000043ae6622d529abd0743ed5a07b42bf222440208c672de3abdf00000e0205ed5cb22a620
+    *** DL-DCCH #1 *** srb=1 len=45 head=28854fc00ac00040
+    *** DL-DCCH #1 *** not the target, passing through
+    *** RRC DL-DCCH SRB1 *** len=45 plaintext=28854fc00ac0204000043ae6622d529abd0743ed5a07b42bf222440208c672de3abdd000073a1412762fd8b640
+    *** DL-DCCH #2 *** srb=1 len=45 head=28854fc00ac02040
+    *** DL-DCCH #2 *** not the target, passing through
+    *** RRC DL-DCCH SRB1 *** len=21 plaintext=28824fc079f39e93c00fc00ba040205e1e06c02040
+    *** DL-DCCH #3 *** srb=1 len=21 head=28824fc079f39e93
+    *** DL-DCCH #3 *** not the target, passing through
+    *** RRC DL-DCCH SRB1 *** len=8 plaintext=3402012001013400
+    *** DL-DCCH #4 *** srb=1 len=8 head=3402012001013400
+    *** DL-DCCH #4 *** not the target, passing through
+    *** RRC DL-DCCH SRB1 *** len=54 plaintext=28866fc05f66fc89c02fc00840202ee0017e401e260020101aec6bb7ca80e0001e2600000022a0e08020000000202420202a00400000
+    *** DL-DCCH #5 *** srb=1 len=54 head=28866fc05f66fc89
+    *** DL-DCCH INJECTION FIRED *** PDU #5: replaced 54 bytes with 32 crafted
+    *** RRC DL-DCCH SRB1 *** len=7 plaintext=28808fc00b6020
+    *** RRC DL-DCCH SRB1 *** len=45 plaintext=28854fc00ac0004000043ae6622d529abd0743ed5a07b42bf222440208c672de3abdb0001ba1cead55272e9fe0
+    *** RRC DL-DCCH SRB1 *** len=7 plaintext=28808fc00b6020
+    *** RRC DL-DCCH SRB1 *** len=45 plaintext=28854fc00ac0004000043ae6622d529abd0743ed5a07b42bf222440208c672de3abd90001289ab7382d7e368e0
+    *** RRC DL-DCCH SRB1 *** len=7 plaintext=28808fc00b6020
+    *** RRC DL-DCCH SRB1 *** len=45 plaintext=28854fc00ac0004000043ae6622d529abd0743ed5a07b42bf222440208c672de3abd7000169cbd94dc61ef0fc0
+[16:08:40] === 7. settle, then read the assert ===
+    --- assert sites ---
+          1 ASSERT_WARNING: File: PS/stack/was/wrrc/SRC/wrrc_common.c Line: 400
+    --- assert bodies / aborts ---
+[16:09:05]     (slog lines: 140198)
+[16:09:05] === 8. DUT ===
+[16:09:05] === 8. DUT ===
+[16:09:06]     CPIN:   READY
+[16:09:07]     C5GREG: +C5GREG: 0,8
+[16:09:07] === done: /tmp/basescope/vec_ccresp-msg0-only ===

@@ -1,0 +1,726 @@
+{
+ "target": "SRS",
+ "label": "srsUE",
+ "model": "evaluation/1_active_learning_results/SRS/basescope/model_latest.dot",
+ "pocs_dir": "data/3_crashes/SRS",
+ "image": "srsue-fuzz:latest",
+ "strip": "head",
+ "initial": "s0",
+ "boot": [
+  "RRC-MIBSIB1",
+  "RRC-Setup"
+ ],
+ "states": [
+  {
+   "state": "s0",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup"
+   ],
+   "path": []
+  },
+  {
+   "state": "s1",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0"
+   ]
+  },
+  {
+   "state": "s2",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0"
+   ]
+  },
+  {
+   "state": "s3",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ]
+  },
+  {
+   "state": "s4",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ]
+  },
+  {
+   "state": "s5",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0"
+   ]
+  },
+  {
+   "state": "s6",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3"
+   ]
+  },
+  {
+   "state": "s7",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3"
+   ]
+  },
+  {
+   "state": "s8",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ]
+  },
+  {
+   "state": "s9",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ]
+  },
+  {
+   "state": "s10",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3"
+   ]
+  },
+  {
+   "state": "s11",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3"
+   ]
+  },
+  {
+   "state": "s12",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ]
+  },
+  {
+   "state": "s13",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0"
+   ]
+  },
+  {
+   "state": "s14",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0"
+   ]
+  },
+  {
+   "state": "s15",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3"
+   ]
+  },
+  {
+   "state": "s16",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ]
+  },
+  {
+   "state": "s17",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ]
+  },
+  {
+   "state": "s18",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ]
+  },
+  {
+   "state": "s19",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ]
+  },
+  {
+   "state": "s20",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ]
+  },
+  {
+   "state": "s21",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ]
+  },
+  {
+   "state": "s22",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ]
+  },
+  {
+   "state": "s23",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ]
+  },
+  {
+   "state": "s24",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ]
+  },
+  {
+   "state": "s25",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ]
+  },
+  {
+   "state": "s26",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0"
+   ]
+  },
+  {
+   "state": "s27",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0"
+   ]
+  },
+  {
+   "state": "s28",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ]
+  },
+  {
+   "state": "s29",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ]
+  },
+  {
+   "state": "s30",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ]
+  },
+  {
+   "state": "s31",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ]
+  },
+  {
+   "state": "s32",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ]
+  },
+  {
+   "state": "s33",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ]
+  },
+  {
+   "state": "s34",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ]
+  },
+  {
+   "state": "s35",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-AuthenticationReject0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ]
+  },
+  {
+   "state": "s36",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ]
+  },
+  {
+   "state": "s37",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand0",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ]
+  },
+  {
+   "state": "s38",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ]
+  },
+  {
+   "state": "s39",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0"
+   ]
+  },
+  {
+   "state": "s40",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ]
+  },
+  {
+   "state": "s41",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand3",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-DeRegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ]
+  },
+  {
+   "state": "s42",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0"
+   ]
+  },
+  {
+   "state": "s43",
+   "prefix": [
+    "RRC-MIBSIB1",
+    "RRC-Setup",
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ],
+   "path": [
+    "RRC-DLInformationTransfer-MM-AuthenticationRequest0",
+    "RRC-DLInformationTransfer-MM-RegistrationAccept0",
+    "RRC-DLInformationTransfer-MM-DLNASTransport0-SM-PDUSessionEstablishmentAccept"
+   ]
+  },
+  {
+   "state": "cold",
+   "prefix": [],
+   "path": [],
+   "cold": true
+  }
+ ],
+ "pocs": [
+  {
+   "name": "11_buffer_overflow_unchecked_bounds_on_spare_rrc_security_mode_algorithms",
+   "kind": "bsfz",
+   "file": "pocs/11_buffer_overflow_unchecked_bounds_on_spare_rrc_security_mode_algorithms.bsfz",
+   "env": {},
+   "word": [
+    "RRC-DLInformationTransfer-MM-SecurityModeCommand2",
+    "RRC-DLInformationTransfer-MM-IdentityRequest4"
+   ],
+   "stripped": [
+    "RRC-Setup"
+   ],
+   "camp_trigger": false,
+   "expect_clean": false
+  }
+ ],
+ "unreachable": []
+}

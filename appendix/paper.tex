@@ -1,0 +1,129 @@
+% Artifact Appendix for the NDSS Artifact Evaluation, version 1.1 (20250525)
+\documentclass[conference]{IEEEtran}
+\pagestyle{plain}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage[hidelinks,breaklinks]{hyperref}
+\newcommand{\note}[1]{\textcolor{gray}{#1}}
+\newcommand{\cmd}[1]{\texttt{\small #1}}
+\begin{document}
+
+\appendices
+\section{Artifact Appendix}
+
+\subsection{Description \& Requirements}
+
+BaseSCOPE performs active automata learning, state-aware seed generation and
+grammar-aware fuzzing of 5G UE basebands.
+Tested targets include srsUE, OAI and UERANSIM (open source), UNISOC UDX710 (QEMU rehost).
+\cmd{ae/ae.sh} runs every experiment in Docker.
+
+\subsubsection{How to access}
+Clone \url{https://github.com/Jojeker/basescope-ae} which is publicly accessible.
+
+\subsubsection{Hardware dependencies}
+We tested on two devices: First, an Intel Core i7-8700, 12 cores, 53 GB RAM, Ubuntu 26.04, Docker 29.6 and second an Intel Core i7-1270P, 16 cores, 15 GB RAM, Ubuntu 24.04, Docker 29.1. Your machine @philipp? :smirk:
+
+\noindent\subsubsection{Software dependencies}
+We require any Linux and Docker $\geq$ 24 usable without sudo. Additionally, network access during setup is required.
+
+\subsubsection{Benchmarks}
+srsUE, OAI and UERANSIM at compiled and run on pinned revisions, fetched during setup. For the versions, cf. the appendix of the main paper.
+The UDX710 firmware image, contained in \cmd{udx710/qemu-quectel-rehost.tar.gz}.
+
+\subsection{Artifact Installation \& Configuration}
+
+\begin{itemize}
+  \item \cmd{git clone https://github.com/Hexhive/basescope-ae.git}
+  \item \cmd{cd basescope-ae/ae \&\& ./ae.sh setup} \hfill ($\sim$1.5\,h)
+  \item \cmd{sudo sysctl -w kernel.core\_pattern=core}. \hfill (fuzzing)
+\end{itemize}
+
+\subsection{Experiment Workflow}
+
+\begin{itemize}
+  \item One command per experiment: \cmd{./ae.sh <exp>}
+        \begin{itemize}
+            \item \cmd{e1\_learning}
+            \item \cmd{e2\_coverage}
+            \item \cmd{e3\_vulns} 
+            \item \cmd{e4\_state} 
+        \end{itemize}
+  \item Results: \cmd{ae/results/<experiment>/}
+\end{itemize}
+
+\subsection{Major Claims}
+
+\begin{itemize}
+    \item [(C1)] The learned state machines have 286 states (UDX710), 50 (OAI), 28 (srsUE)
+        and 99 (UERANSIM). On the UDX710, 423 transitions change state without a
+        message, waiting changes state in 190 states (RQ1, Table learning results). 
+        \textit{Experiment E1}.
+    \item [(C2)] BaseSCOPE reaches the highest coverage of the four configurations:
+        up to 5.18$\times$ Random Walk on the UDX710, 1.00 to 1.27$\times$ on the open-source
+        UEs (RQ2, Figure result). \textit{Experiment E2}.
+    \item [(C3)] All 13 UDX710 vulnerabilities (X1 to X13) and the open-source memory-safety
+      findings reproduce from their PoCs (RQ3, Tables bugs found). \textit{Experiment E3}.
+  \item [(C4)] Each vulnerability triggers in a specific subset of learned states
+      (RQ3, State column). \textit{Experiment E4}.
+\end{itemize}
+
+\subsection{Evaluation}
+
+\subsubsection{Experiment (E1)}
+[Learning] [$\sim 26$ compute-hours + 5 human-minutes]
+\begin{itemize}
+  \item \textit{[Execution]} \cmd{./ae.sh e1\_learning}
+  \item \textit{[Results]} State and transition counts of C1, printed next to the
+        paper's. Re-learning the open-source UEs gives the same state and query counts.
+  \item At most 10 SUL instances run at once (the paper used 50 and had more CPUs).
+      AE machines have less CPU cores slowing down learning time (run time grows).
+  \item For more parallelism, set both \cmd{AE\_MAX\_INSTANCES} and
+        \cmd{AE\_LEARN\_INSTANCES}, e.g.\ to 50; the learned models do not depend on the
+        number of instances, only the run time and the memory use do.
+\end{itemize}
+
+\subsubsection{Experiment (E2)}
+[Coverage] [25 compute-hours + 10 human-minutes]
+\begin{itemize}
+  \item \textit{[Execution]} \cmd{./ae.sh e2\_coverage}
+  \item \textit{[Results]} \cmd{ae/results/e2\_coverage/coverage.txt}: final edges per
+        configuration next to the paper's; \cmd{plot.pdf}: the curves in the layout of
+        Figure result. BaseSCOPE and Random Walk lie far above the two stateless
+        configurations on every target.
+  \item Note, that we scaled down: 6\,h $\times$ 1 run per configuration, the paper uses
+        24\,h $\times$ 5. The four configurations of one target run side by side,
+        one target after the other to not impact results.
+\end{itemize}
+
+\subsubsection{Experiment (E3)}
+[Vulnerabilities] [$\sim 0.5$ compute-hours + 5 human-minutes]
+\begin{itemize}
+  \item \textit{[Execution]} \cmd{./ae.sh e3\_vulns}
+  \item \textit{[Results]} Every UDX710 finding X1 to X13 fires its crash oracle in the
+      rehost; every open-source PoC crashes the ASan build. For UDX710, the \cmd{X<n>\_<..>.log} files contain the last 100 lines of the emulator before the crash.
+\end{itemize}
+
+\subsubsection{Experiment (E4)}
+[State triggerability] [2 compute-hours + 5 human-minutes]
+\begin{itemize}
+  \item \textit{[Execution]} \cmd{./ae.sh e4\_state}
+  \item \textit{[Results]} The State column, re-derived from the published sweeps,
+        matches the paper.
+  \item Note that the sweep covers 10 UDX710 states at the default scale; all 286 with
+        \cmd{AE\_SCALE=paper}.
+\end{itemize}
+
+\subsection{Notes}
+
+\begin{itemize}
+  \item The over-the-air confirmation of the UDX710 findings needs a Quectel
+        RM500U-CNV, a USRP B210 and a Faraday enclosure, and is not part of the AE.
+        The material is in \cmd{udx710/} and \cmd{data/3\_crashes/QUECTEL/}. All over the air payloads and a crash write-up can be found there.
+  \item The UDX710 firmware in the rehost is proprietary UNISOC code, included
+        only to reproduce the evaluation.
+\end{itemize}
+
+\end{document}
